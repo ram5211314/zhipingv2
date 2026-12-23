@@ -1,0 +1,16 @@
+{
+  "name": "zhipingv2-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "vue": "3.5.41"
+  },
+  "devDependencies": {
+    "vite": "8.2.2"
+  }
+}

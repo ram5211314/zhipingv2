@@ -1,0 +1,150 @@
+<header class="top">
+  <div class="brand" aria-label="智聘云图"><span class="cloud" aria-hidden="true">☁</span>智聘云图</div>
+  <span v-if="!candidate" class="edition">{{ roles[user.role] }}</span>
+  <nav v-if="candidate" class="top-nav" aria-label="应聘导航">
+    <button v-for="[key, label] in links" :key="key" :class="{active: view === key}" @click="navigate(key)">{{ label }}</button>
+  </nav>
+  <div class="account">
+    <template v-if="user"><span class="avatar">{{ user.name.slice(-1) }}</span><span>{{ user.name }}</span><button class="text-button" @click="logout">退出</button></template>
+    <button v-else class="outline" @click="loginOpen = true">登录</button>
+  </div>
+</header>
+
+<div :class="['workspace', {staff: !candidate}]">
+  <aside v-if="!candidate" class="sidebar">
+    <nav aria-label="工作区导航">
+      <button v-for="[key, label] in links" :key="key" :class="{active: view === key}" @click="navigate(key)">
+        <span aria-hidden="true">{{ ({'recruiter-jobs':'▤', publish:'＋', candidates:'♙', review:'✓'})[key] }}</span>{{ label }}
+      </button>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <p v-if="message && !loginOpen && !applyOpen" :class="['notice', {error: failed}]" role="status">{{ message }}</p>
+    <section v-if="view === 'jobs'" :class="['jobs-view', {'mobile-detail': mobileDetail}]">
+      <form class="filters card" @submit.prevent="search">
+        <div class="finder">
+          <label class="visually-hidden" for="search-input">搜索职位、公司或技能</label>
+          <select v-model="filters.city" aria-label="工作城市"><option value="">全部城市</option><option>杭州</option><option>上海</option></select>
+          <input id="search-input" v-model="filters.q" type="search" placeholder="搜索职位、公司或技能" />
+          <button class="primary">搜索</button>
+        </div>
+        <div class="refine"><label for="experience">工作经验</label><select id="experience" v-model="filters.experience" @change="search"><option value="">不限</option><option>1–3年</option><option>3–5年</option><option>5–10年</option></select></div>
+      </form>
+      <div class="job-split">
+        <div class="job-list card">
+          <div class="list-caption"><strong>{{ rows.length }} 个职位</strong><span>综合排序</span></div>
+          <p v-if="!rows.length" class="empty">没有符合条件的职位</p>
+          <button v-for="item in rows" :key="item.id" :class="['job-row', {selected: job?.id === item.id}]" @click="pickJob(item.id)">
+            <span class="row-title"><strong>{{ item.title }}</strong><b class="salary">{{ item.salary }}</b></span>
+            <span class="meta">{{ item.city }} · {{ item.experience }} · {{ item.education }}</span>
+            <span class="employer"><i class="company-mark">{{ item.mark }}</i>{{ item.company }}<span>· {{ item.industry }}</span></span>
+          </button>
+        </div>
+        <article v-if="job" class="job-detail card">
+          <button class="mobile-back text-button" @click="mobileDetail = false">‹ 返回职位列表</button>
+          <div class="job-heading">
+            <div><h1>{{ job.title }} <span class="salary">{{ job.salary }}</span></h1><p class="meta">{{ job.city }} · {{ job.experience }} · {{ job.education }}</p></div>
+            <button class="primary apply-action" @click="openApply">立即投递</button>
+          </div>
+          <div class="employer employer-panel"><i class="company-mark">{{ job.mark }}</i><div><strong>{{ job.company }}</strong><p class="meta">{{ job.industry }}</p></div></div>
+          <div class="tags"><span v-for="skill in job.skills.split(',')" :key="skill">{{ skill.trim() }}</span></div>
+          <section class="job-section"><h2>职位描述</h2><p class="lines">{{ job.description }}</p></section>
+          <section class="job-section"><h2>任职要求</h2><p class="lines">{{ job.requirements }}</p></section>
+          <section class="job-section"><h2>工作地点</h2><p>{{ job.city }}</p></section>
+        </article>
+      </div>
+    </section>
+
+    <section v-else class="desk-page">
+      <div class="page-heading"><h1>{{ title }}</h1><button v-if="view === 'recruiter-jobs'" class="primary" @click="navigate('publish')">＋ 发布职位</button></div>
+
+      <form v-if="view === 'resume'" class="card panel form" @submit.prevent="saveResume">
+        <div class="identity"><span class="avatar large">{{ user.name.slice(-1) }}</span><div><h2>{{ user.name }}</h2><span class="meta">在线简历</span></div></div>
+        <label for="resume-content">简历内容</label>
+        <textarea id="resume-content" v-model="resume" rows="12" maxlength="12000" required placeholder="求职意向、工作经历、教育经历和技能"></textarea>
+        <div class="actions"><button class="primary" :disabled="busy">保存简历</button></div>
+      </form>
+
+      <div v-if="view === 'applications'" class="card panel applications">
+        <p v-if="!rows.length" class="empty">还没有投递记录</p>
+        <details v-for="(item, index) in rows" :key="item.id" :open="index === 0">
+          <summary>
+            <i class="company-mark">{{ item.mark }}</i>
+            <div><strong>{{ item.title }} <b class="salary">{{ item.salary }}</b></strong><p class="meta">{{ item.company }} · {{ item.city }}</p></div>
+            <time>{{ date(item.applied_at) }}</time><span class="status">{{ applicantStages[item.status] }}</span>
+          </summary>
+          <ol class="timeline"><li v-for="event in item.history" :key="event.changed_at + event.status"><strong>{{ applicantStages[event.status] }}</strong><time>{{ date(event.changed_at) }}</time></li></ol>
+        </details>
+      </div>
+
+      <div v-if="view === 'recruiter-jobs'" class="card table-wrap">
+        <table>
+          <thead><tr><th>职位名称</th><th>城市</th><th>薪资</th><th>状态</th><th>更新时间</th><th>审核意见</th></tr></thead>
+          <tbody><tr v-for="item in rows" :key="item.id"><td><strong>{{ item.title }}</strong></td><td>{{ item.city }}</td><td>{{ item.salary }}</td><td><span class="status">{{ jobStages[item.status] }}</span></td><td>{{ date(item.updated_at) }}</td><td>{{ item.review_note || '—' }}</td></tr></tbody>
+        </table>
+        <p v-if="!rows.length" class="empty">还没有发布过职位</p>
+      </div>
+
+      <form v-if="view === 'publish'" class="card panel form" @submit.prevent="publish">
+        <div class="field-grid">
+          <label v-for="[key, label], index in jobFields" :key="key" :class="{wide: index >= 6}">
+            {{ label }}
+            <textarea v-if="index >= 6" v-model="publishForm[key]" rows="4" maxlength="4000" required></textarea>
+            <input v-else v-model="publishForm[key]" :maxlength="key === 'skills' ? 240 : 80" required />
+          </label>
+        </div>
+        <div class="actions"><button type="button" class="outline" @click="navigate('recruiter-jobs')">返回</button><button class="primary" :disabled="busy">提交审核</button></div>
+      </form>
+
+      <div v-if="view === 'candidates' || view === 'review'" class="work-split">
+        <div class="card job-list">
+          <p v-if="!rows.length" class="empty">{{ view === 'candidates' ? '还没有候选人投递' : '暂无待审职位' }}</p>
+          <button v-for="item in rows" :key="item.id" :class="['job-row', {selected: selected?.id === item.id}]" @click="selectedId = item.id; reviewNote = ''">
+            <span class="row-title"><strong>{{ item.candidate || item.title }}</strong><span class="status">{{ applicantStages[item.status] || jobStages[item.status] }}</span></span>
+            <span class="meta">{{ item.candidate ? item.title : item.company }}</span>
+          </button>
+        </div>
+        <article v-if="selected" class="card panel">
+          <h2>{{ selected.candidate || selected.title }}</h2>
+          <p class="meta">{{ selected.candidate ? selected.title : selected.company }}</p>
+          <template v-if="view === 'candidates'">
+            <section class="job-section"><h2>投递时的简历</h2><p class="lines">{{ selected.resume_snapshot }}</p></section>
+            <div v-if="stageChoices.length" class="actions"><button v-for="choice in stageChoices" :key="choice" :class="choice === 'REJECTED' ? 'outline' : 'primary'" @click="process(choice)" :disabled="busy">{{ ({VIEWED:'标记已查看', INTERVIEW:'进入面试', OFFER:'标记录用', REJECTED:'标记不合适'})[choice] }}</button></div>
+          </template>
+          <template v-else>
+            <section class="job-section"><h2>职位描述</h2><p class="lines">{{ selected.description }}</p></section>
+            <section class="job-section"><h2>任职要求</h2><p class="lines">{{ selected.requirements }}</p></section>
+            <form v-if="selected.status === 'PENDING'" class="form" @submit.prevent="review('OPEN')">
+              <label for="review-note">审核意见</label><textarea id="review-note" v-model="reviewNote" rows="3" maxlength="500" required></textarea>
+              <div class="actions"><button type="button" class="outline" @click="review('DECLINED')" :disabled="busy">驳回</button><button class="primary" :disabled="busy">通过并发布</button></div>
+            </form>
+            <p v-else-if="selected.review_note" class="notice">审核意见：{{ selected.review_note }}</p>
+          </template>
+        </article>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div v-if="loginOpen || applyOpen" class="backdrop">
+  <section v-if="loginOpen" role="dialog" aria-modal="true" aria-labelledby="login-title" class="dialog card">
+    <div class="dialog-heading"><h2 id="login-title">登录智聘云图</h2><button class="text-button" aria-label="关闭登录" @click="closeLogin">×</button></div>
+    <p v-if="message" :class="['notice', {error: failed}]" role="status">{{ message }}</p>
+    <form class="form" @submit.prevent="submitLogin">
+      <label>账号<input v-model="login.username" autocomplete="username" maxlength="40" required /></label>
+      <label>密码<input v-model="login.password" type="password" autocomplete="current-password" maxlength="72" required /></label>
+      <button class="primary" :disabled="busy">登录</button>
+    </form>
+    <div class="demolist"><span>演示账号</span><button v-for="[name, label] in demoAccounts" :key="name" class="outline" @click="fill(name)">{{ label }}</button></div>
+  </section>
+  <section v-else role="dialog" aria-modal="true" aria-labelledby="apply-title" class="dialog card apply-dialog">
+    <div class="dialog-heading"><h2 id="apply-title">确认投递</h2><button class="text-button" aria-label="关闭投递" @click="applyOpen = false">×</button></div>
+    <p v-if="message" :class="['notice', {error: failed}]" role="status">{{ message }}</p>
+    <p class="employer"><i class="company-mark">{{ job.mark }}</i><strong>{{ job.company }} · {{ job.title }}</strong></p>
+    <h3>在线简历</h3>
+    <p v-if="resumePreview" class="preview lines">{{ resumePreview }}</p>
+    <p v-else class="empty">请先保存在线简历。</p>
+    <div class="actions"><button class="outline" @click="applyOpen = false; navigate('resume')">编辑简历</button><button class="primary" @click="submitApplication" :disabled="busy || !resumePreview">确认投递</button></div>
+  </section>
+</div>

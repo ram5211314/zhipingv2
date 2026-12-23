@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.local/
+reference/
+notes/
+node_modules/
+dist/
+target/
+*.log
+__pycache__/
+.venv/
