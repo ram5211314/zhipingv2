@@ -1,33 +1,52 @@
 # 智聘云图
 
-智聘云图是一套面向本机演示的招聘平台。新版按应聘 PC、应聘 H5、招聘 PC 和平台管理 PC 四个界面推进，使用虚构的求职者、企业、职位和简历。
+面向求职者、企业招聘人员和平台管理员的本机招聘演示。前端为 Vue 3，访问入口为 Spring Cloud Gateway，业务由 Java 21 和 Spring Boot 处理。Python FastAPI 提供应聘者专用的简历核对、技能匹配、只读查询与模拟面试。
 
-当前版本实现职位检索与详情、简历编辑及投递、招聘方查看本公司投递与处理进度，以及平台审核新职位。应聘端在小屏上分开显示列表和详情。
+## 体验
 
-## 本机运行
+| 入口 | 演示账号 | 可操作范围 |
+| --- | --- | --- |
+| 应聘 PC / H5 | candidate | 首页、职位、公司、消息、简历、投递、求职辅助 |
+| 招聘 PC | qinghe.hr / xinghe.hr | 工作台、用人审批、发布与管理职位、候选人、会话、日程 |
+| 平台管理 PC | admin | 数据概览、用户、企业、职位审核、招聘会、举报、组织权限、系统管理 |
 
-需要 Java 21、Maven 3.9 和 Node.js 22.12 或更高版本。
+登录页可选演示账号，示例密码为 `demo-zhire`。所有账号、企业、面试和简历均为演示数据。访问根地址进入应聘首页，点击左上品牌返回当前端的首页。使用独立浏览器或隐私窗口打开第二个账号，可同时验证授权范围。H5 与 PC 共用接口，缩小浏览器窗口即可切换应聘端布局。
+
+## 在 Windows 上运行
+
+需要 Java 21、Maven 3.9、Node.js 22.12 或更高版本，以及 Python 3.12。确保 `java -version` 与 `mvn -v` 均显示 Java 21。首次构建从仓库根目录运行以下命令。
 
 ```powershell
-cd server
-mvn spring-boot:run
+python -m pip install -r ai/requirements.txt
+npm.cmd --prefix web ci
+npm.cmd --prefix web run build
+mvn -f server/pom.xml clean package
+mvn -f gateway/pom.xml clean package
+python start.py
 ```
 
-在另一个终端启动页面。
+启动器依次管理本机 Java 服务、网关和 Python 服务。打包版网页由网关提供，地址为 [127.0.0.1:8090](http://127.0.0.1:8090/)。启动时需 8080、8090、8091 端口空闲。关闭前按 Ctrl+C。再次启动可双击 `start.cmd`。源码运行数据位于 `server/.local`，日志位于根目录 `.local`。修改网页后先重建 web，再重新打包 gateway。
 
-```powershell
-cd web
-npm ci
-npm run dev
-```
+开发界面时，启动服务后可在另一终端运行 `npm.cmd --prefix web run dev` 打开 [开发预览](http://127.0.0.1:5173/)。前端请求默认发到网关。如仅需调试 Java，可在启动 Vite 前设置 `ZHIPING_DIRECT=1` 直连 8080。
 
-访问 http://localhost:5173 。演示账号密码统一为 `demo-zhire`，登录页提供账号快捷填充。Java 服务监听本机 8080 端口，浏览器通过 Vite 访问 API。演示数据存在本机内嵌的 H2 数据库，默认目录是 `server/.local`。
+## 回归测试
 
-## 开发进度
+构建后在仓库根目录运行 `node tests/workflow.mjs`。脚本启动单独的 Java 进程，用随机端口和临时内存库检查简历版本、重复投递、企业隔离、面试冲突、附件授权、职位审核和禁用账号。退出时关闭测试服务，演示数据不受影响。
 
-| 已实现 | 后续 |
-| --- | --- |
-| 职位列表、搜索和详情，移动端分屏 | 应聘主页、公司主页、消息和面试日程 |
-| 简历内容、确认投递、进度，招聘侧候选人处理 | 附件、版本管理及招聘工作台和审批 |
-| 平台职位审核 | 用户、企业、招聘会、投诉、组织权限和系统管理 |
-| 本机 Vue 3 与 Java 业务接口 | Python AI 服务和四项求职 AI，网关、MySQL 及可选基础设施 |
+## 数据与权限
+
+默认使用 H2 文件库，启动时补齐演示数据。也可以单独创建空的 MySQL 8 库，使用只对该库有建表和读写权限的账号，配置环境变量 `SPRING_PROFILES_ACTIVE=mysql`、`ZHIPING_MYSQL_URL`、`ZHIPING_MYSQL_USER`、`ZHIPING_MYSQL_PASSWORD`。连接地址示例为 `jdbc:mysql://127.0.0.1:3306/zhiping?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai`。两种配置各用独立数据库。
+
+用户手动确认后写入简历版本与投递快照。HR 通过企业归属查询，跨企业访问被拒绝。审批、审核、进度、消息、面试、举报与管理操作由后端校验。系统设置中的公告、默认城市、平台名称和联系邮箱可公开读取，运营备注只对有系统权限的人员开放。
+
+## 求职辅助
+
+默认离线运行。附件支持带文字的 PDF、DOCX 和 UTF-8 文本，PDF 最多读取前 12 页。解析结果需本人核对保存。匹配依据来自简历原句，按技能词、否定和明确的任选条件核对。问答读取当前账号的投递与公开岗位。模拟面试提供三轮练习与回答反馈。
+
+真实模型建议为可选项。只在服务端设置 `DEEPSEEK_API_KEY` 并显式启用 `ZHIPING_DEEPSEEK=1` 后，Python 才会向 DeepSeek 官方接口发送限长的虚构演示材料。模型为 `deepseek-flash`，高峰时段按北京时间工作日 09:00–12:00、14:00–18:00 保守跳过，最多请求一次。试用前核对[官方费率与时段](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)。付费请求不属于默认验收。
+
+## 架构范围
+
+本机已实现四端网页、独立网关、一个 Java 业务进程、独立 Python 服务、H2 和可选 MySQL。当前文件保存在数据库，通知和消息使用数据库与页面轮询。地图按演示区域筛选，外部地图链接按地址查询。企业认证使用虚构登记资料。界面中的运营统计依据演示库实际记录。
+
+[交付设计与目标架构](docs/decisions-delivery.md) 描述 32 个页面、六条数据流程及服务边界。Nacos、Redis、Kafka、MongoDB、独立对象存储、Elasticsearch 向量检索和八服务独立部署属于扩展设计。

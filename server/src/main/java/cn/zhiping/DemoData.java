@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 @Component
+@org.springframework.core.annotation.Order(0)
 class DemoData implements ApplicationRunner {
     private final JdbcTemplate db;
     private final BCryptPasswordEncoder encoder;

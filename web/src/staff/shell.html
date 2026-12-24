@@ -1,0 +1,111 @@
+<div class="zp-staff">
+  <header class="s-header">
+    <a :href="url('dashboard')" class="s-brand" aria-label="智聘云图工作台"><img src="/art/brand.webp" alt="智聘云图"></a>
+    <span class="s-edition">{{ adminMode ? '平台管理端' : '招聘端' }}</span>
+    <div class="s-header-right">
+      <button v-if="!adminMode" class="s-clean s-company-switch" @click="openDialog('employer', contact)"><Building2 :size="22"/>{{ contact?.name || '我的企业' }}<ChevronDown :size="15"/></button>
+      <div class="s-flyout-anchor">
+        <button class="s-clean s-bell" title="通知中心" @click="toggleNotifications"><Bell :size="23"/><i v-if="unreadNotices" class="s-bell-dot"></i></button>
+        <section v-if="notifications" class="s-flyout s-notifications">
+          <div class="s-panel-head"><strong>通知中心</strong><button class="s-text" v-if="unreadNotices" @click="action('readAll', {}, '通知已标为已读。')">全部已读</button></div>
+          <p v-if="!data.notices?.length" class="s-muted">暂无通知</p>
+          <article v-for="item in data.notices" :key="item.id" :class="{ 's-unread': !item.read }"><p>{{ item.content }}</p><time>{{ formatDate(item.time) }}</time></article>
+        </section>
+      </div>
+      <div class="s-flyout-anchor">
+        <button class="s-clean s-account" :aria-expanded="accountMenu" @click="accountMenu = !accountMenu; notifications = false">
+          <span class="s-avatar s-head-avatar"><img v-if="userAvatar" :src="userAvatar" alt=""><template v-else>{{ firstName(user.name) }}</template></span>
+          {{ user.name }}<ChevronDown :size="16"/>
+        </button>
+        <div v-if="accountMenu" class="s-flyout s-account-menu">
+          <button class="s-clean" @click="openDialog('account'); accountMenu = false"><UserRound :size="16"/>账户信息</button>
+          <button class="s-clean" @click="logout"><ArrowRight :size="16"/>退出登录</button>
+        </div>
+      </div>
+    </div>
+  </header>
+  <aside class="s-nav" aria-label="工作区导航">
+    <a v-for="item in menu" :key="item[0]" :href="url(item[0])" :aria-current="route.page === item[0] ? 'page' : undefined" :class="{ 's-active': route.page === item[0] || route.page === 'publish' && item[0] === 'jobs' }">
+      <component :is="item[2]" :size="22" :stroke-width="1.85"/><span>{{ item[1] }}</span><b v-if="item[0] === 'messages' && unread" class="s-count">{{ unread }}</b>
+    </a>
+    <div class="s-nav-bottom">
+      <button v-if="!adminMode" class="s-clean" @click="openDialog('account')"><Settings :size="21"/>设置</button>
+      <button class="s-clean" @click="openDialog('help')"><CircleHelp :size="21"/>帮助中心</button>
+    </div>
+  </aside>
+  <main class="s-workspace" :class="'s-page-' + route.page">
+    <div v-if="failure" class="s-alert" role="alert">{{ failure }} <button class="s-text" @click="load()">重试</button></div>
+    <div v-if="loading" class="s-panel s-empty" aria-live="polite">正在加载工作台…</div>
+    <div v-else-if="adminMode && (!hasPermission(menuPermission(route.page)) || route.page === 'review' && jobsDenied)" class="s-panel s-empty">
+      <ShieldAlert :size="30"/><h2>当前账号没有访问权限</h2><a :href="url('dashboard')" class="s-button s-outline">返回数据概览</a>
+    </div>
+    <template v-else-if="!failure">
+      <!-- RECRUITER -->
+      <!-- ADMIN -->
+    </template>
+  </main>
+  <div v-if="toast" class="s-toast" :class="{ 's-toast-error': toastBad }" :role="toastBad ? 'alert' : 'status'"><component :is="toastBad ? 'ShieldAlert' : 'ClipboardCheck'" :size="20"/>{{ toast }}<button class="s-clean" aria-label="关闭提示" @click="toast = ''"><X :size="17"/></button></div>
+  <div v-if="dialog" class="s-overlay" @click.self="closeDialog">
+    <section role="dialog" aria-modal="true" class="s-dialog" aria-labelledby="staff-dialog-title">
+      <div class="s-dialog-header">
+        <h2 id="staff-dialog-title">{{ ({
+          employer: '企业信息', account: '账户信息', help: '帮助中心', approval: '新建用人申请', preview: '职位预览',
+          closeJob: '关闭职位', rejectCandidate: '确认不合适', hireCandidate: '确认录用', interview: modal.id ? '调整面试' : '安排面试',
+          interviewDetail: '面试详情', sharedResume: '已分享的在线简历', user: '用户详情', userState: modal.next === 'ACTIVE' ? '启用用户' : '停用用户', fair: modal.id ? '编辑招聘会' : '新建招聘会',
+          fairList: '报名名单', member: '编辑角色权限', audit: '操作日志详情',
+        })[dialog] }}</h2>
+        <button class="s-clean" aria-label="关闭弹窗" @click="closeDialog"><X :size="22"/></button>
+      </div>
+      <div v-if="modalError" class="s-alert">{{ modalError }}</div>
+
+      <dl v-if="dialog === 'employer'" class="s-details"><dt>企业</dt><dd>{{ contact?.name || '—' }}</dd><dt>行业</dt><dd>{{ contact?.industry || '—' }}</dd><dt>企业简介</dt><dd>{{ contact?.intro || '—' }}</dd></dl>
+      <dl v-if="dialog === 'account'" class="s-details"><dt>姓名</dt><dd>{{ user.name }}</dd><dt>账号类型</dt><dd>{{ roleText[user.role] }}</dd></dl>
+      <article v-if="dialog === 'help'" class="s-text-block"><p v-if="adminMode">在数据概览查看待办，进入对应模块处理企业认证、职位审核和投诉举报。系统管理可查询操作记录。</p><p v-else>从用人审批新建申请。审批通过后可以发布职位。平台审核通过后，职位会进入应聘端公开列表。候选人投递后，可在候选人页面查看快照并安排面试。</p></article>
+
+      <form v-if="dialog === 'approval'" class="s-form" @submit.prevent="action('approval', { title: modal.title, department: modal.department, count: Number(modal.count), reason: modal.reason }, '用人申请已提交。', true)">
+        <label>岗位名称<input v-model.trim="modal.title" required maxlength="80" placeholder="请输入岗位名称"></label>
+        <div class="s-form-grid"><label>申请部门<input v-model.trim="modal.department" required maxlength="80" placeholder="请输入部门"></label><label>需求人数<input type="number" v-model.number="modal.count" required min="1" max="999"></label></div>
+        <label>用人理由<textarea v-model.trim="modal.reason" required rows="4" maxlength="500" placeholder="请说明人员缺口、项目需要和预期到岗时间"></textarea></label>
+        <div class="s-dialog-actions"><button type="button" class="s-button s-outline" @click="closeDialog">取消</button><button class="s-button" :disabled="busy">提交申请</button></div>
+      </form>
+
+      <article v-if="dialog === 'preview'" class="s-text-block"><h2>{{ form.title || '职位名称' }} <span class="s-blue">{{ form.salary }}</span></h2><p class="s-muted">{{ [form.city, form.experience, form.education].filter(Boolean).join(' · ') }}</p><h3>职位描述</h3><p class="s-pre">{{ form.description || '暂无描述' }}</p><h3>任职要求</h3><p class="s-pre">{{ form.requirements || '暂无要求' }}</p></article>
+      <form v-if="dialog === 'closeJob'" @submit.prevent="action('jobStatus', { id: modal.id, status: 'CLOSED' }, '职位已关闭。', true)" class="s-form"><p>关闭 <strong>{{ modal.title }}</strong> 后，应聘端将停止接收此职位的新投递。</p><div class="s-dialog-actions"><button type="button" class="s-button s-outline" @click="closeDialog">取消</button><button class="s-button s-danger" :disabled="busy">确认关闭</button></div></form>
+      <form v-if="dialog === 'rejectCandidate' || dialog === 'hireCandidate'" @submit.prevent="changeApplication(dialog === 'rejectCandidate' ? 'REJECTED' : 'OFFER')" class="s-form"><p>确认将 {{ selected?.candidate }} 的投递标记为{{ dialog === 'rejectCandidate' ? '不合适' : '已录用' }}？结果会同步给候选人。</p><div class="s-dialog-actions"><button type="button" class="s-button s-outline" @click="closeDialog">取消</button><button class="s-button" :disabled="busy">确认</button></div></form>
+
+      <form v-if="dialog === 'interview'" class="s-form" @submit.prevent="action('interview', { id: modal.id, application_id: Number(modal.application_id), time: modal.time, place: modal.place, note: modal.note }, modal.id ? '面试已改期。' : '面试已安排。', true)">
+        <label>候选人<select v-model="modal.application_id" required :disabled="Boolean(modal.id)"><option value="" disabled>请选择候选人</option><option v-for="item in applications.filter(row => !['OFFER','REJECTED'].includes(row.status))" :key="item.id" :value="item.id">{{ item.candidate }} · {{ item.title }}</option></select></label>
+        <label>安排时间<input v-model="modal.time" type="datetime-local" required></label>
+        <label>面试地点或会议链接<input v-model.trim="modal.place" required maxlength="300" placeholder="请输入地点或会议链接"></label>
+        <label>面试说明<textarea v-model.trim="modal.note" maxlength="500" rows="3" placeholder="可补充面试流程和准备事项"></textarea></label>
+        <div class="s-dialog-actions"><button type="button" class="s-button s-outline" @click="closeDialog">取消</button><button class="s-button" :disabled="busy">确认安排</button></div>
+      </form>
+      <article v-if="dialog === 'sharedResume'" class="s-text-block"><p>{{ modal.candidate }} · 简历版本 {{ modal.shared_version }}</p><div v-for="(part,index) in resumeParts(modal.shared_resume)" :key="index"><h3 v-if="part.title">{{ part.title }}</h3><p class="s-pre">{{ part.content }}</p></div></article>
+      <div v-if="dialog === 'interviewDetail'" class="s-form">
+        <h3>{{ modal.candidate }} · {{ modal.title }}</h3><dl class="s-details"><dt>面试时间</dt><dd>{{ formatDate(modal.time) }}</dd><dt>面试地点</dt><dd>{{ modal.place }}</dd><dt>说明</dt><dd>{{ modal.note || '—' }}</dd><dt>状态</dt><dd>{{ statusText[modal.status] }}</dd></dl>
+        <div class="s-dialog-actions" v-if="modal.status === 'SCHEDULED'"><button class="s-button s-outline" :disabled="busy" @click="action('cancelInterview', { id: modal.id }, '面试已取消。', true)">取消面试</button><button class="s-button" @click="openDialog('interview', modal)">调整时间</button></div>
+      </div>
+
+      <dl v-if="dialog === 'user'" class="s-details"><dt>姓名</dt><dd>{{ modal.name }}</dd><dt>账号</dt><dd>{{ modal.username }}</dd><dt>身份</dt><dd>{{ roleText[modal.role] }}</dd><dt>部门</dt><dd>{{ modal.department || '—' }}</dd><dt>状态</dt><dd>{{ statusText[modal.status] }}</dd></dl>
+      <form v-if="dialog === 'userState'" class="s-form" @submit.prevent="action('userStatus', { id: modal.id, status: modal.next, reason: modal.reason }, '用户状态已更新。', true)">
+        <label>{{ modal.name }} · 变更原因<textarea v-model.trim="modal.reason" required rows="4" maxlength="500" placeholder="请输入启用或停用的原因"></textarea></label>
+        <div class="s-dialog-actions"><button type="button" class="s-button s-outline" @click="closeDialog">取消</button><button class="s-button" :disabled="busy">确认</button></div>
+      </form>
+      <form v-if="dialog === 'fair'" class="s-form" @submit.prevent="action('fair', { id: modal.id, title: modal.title, place: modal.place, time: modal.time, status: modal.status || 'DRAFT', company_ids: modal.company_ids }, '招聘会已保存。', true)">
+        <label>招聘会名称<input v-model.trim="modal.title" required maxlength="100" placeholder="请输入活动名称"></label>
+        <div class="s-form-grid"><label>举办时间<input v-model="modal.time" type="datetime-local" required></label><label>举办地点<input v-model.trim="modal.place" required maxlength="200" placeholder="请输入活动地点"></label></div>
+        <label>活动状态<select v-model="modal.status"><option v-if="!modal.id || modal.originalStatus === 'DRAFT'" value="DRAFT">草稿</option><option v-if="modal.originalStatus !== 'CLOSED'" value="OPEN">发布并开放报名</option><option value="CLOSED">结束报名</option></select></label>
+        <fieldset><legend>参会企业</legend><label v-for="company in (data.companies || []).filter(row => row.status === 'ACTIVE' || modal.company_ids.includes(row.id))" :key="company.id" class="s-checkbox"><input type="checkbox" v-model="modal.company_ids" :value="company.id">{{ company.name }}</label><small v-if="!data.companies?.length" class="s-muted">暂无可选企业</small></fieldset>
+        <div class="s-dialog-actions"><button type="button" class="s-button s-outline" @click="closeDialog">取消</button><button class="s-button" :disabled="busy">保存</button></div>
+      </form>
+      <div v-if="dialog === 'fairList'"><p class="s-muted">{{ modal.title }} · {{ modal.count || 0 }} 人报名</p><table class="s-table"><thead><tr><th>报名人</th><th>账号</th><th>报名时间</th></tr></thead><tbody><tr v-for="person in modal.attendees" :key="person.id"><td>{{ person.name }}</td><td>{{ person.username }}</td><td>{{ formatDate(person.joined_at) }}</td></tr><tr v-if="!modal.attendees?.length"><td colspan="3">暂无报名记录</td></tr></tbody></table></div>
+      <form v-if="dialog === 'member'" class="s-form" @submit.prevent="action('member', { id: modal.id, department: modal.department, permissions: modal.permissions }, '成员权限已保存。', true)">
+        <p>{{ modal.name }} · {{ roleText[modal.role] }}</p>
+        <label>所属部门<input v-model.trim="modal.department" maxlength="80" placeholder="请输入所属部门"></label>
+        <fieldset v-if="modal.role === 'ADMIN'"><legend>可访问的管理模块</legend><label v-for="(title,key) in permissions" :key="key" class="s-checkbox"><input type="checkbox" v-model="modal.permissions" :value="key" :disabled="!hasPermission(key)">{{ title }}</label></fieldset>
+        <div class="s-dialog-actions"><button type="button" class="s-button s-outline" @click="closeDialog">取消</button><button class="s-button" :disabled="busy">保存</button></div>
+      </form>
+      <dl v-if="dialog === 'audit'" class="s-details"><dt>时间</dt><dd>{{ formatDate(modal.time) }}</dd><dt>操作者</dt><dd>{{ modal.actor }}</dd><dt>操作模块</dt><dd>{{ modal.target }}</dd><dt>操作内容</dt><dd>{{ modal.action }}</dd><dt>操作结果</dt><dd>{{ modal.result }}</dd></dl>
+    </section>
+  </div>
+</div>

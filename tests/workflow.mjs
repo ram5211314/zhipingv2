@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { setTimeout as sleep } from "node:timers/promises";
+
+// Use a private in-memory H2 database and let Tomcat choose a free port.
+const target = new URL("../server/target/", import.meta.url);
+const jar = readdirSync(target).find(name => /^zhiping-.*[.]jar$/.test(name));
+assert.ok(jar, "Build the server JAR before running this test");
+const child = spawn("java", [
+  "-Xmx320m", "-jar", fileURLToPath(new URL(jar, target)),
+  "--server.port=0", "--spring.profiles.active=test",
+  "--spring.datasource.url=jdbc:h2:mem:smoke;MODE=MySQL;DATABASE_TO_LOWER=TRUE",
+  "--spring.datasource.username=sa", "--spring.datasource.password=",
+], { stdio: ["ignore", "pipe", "inherit"] });
+let log = "";
+child.stdout.setEncoding("utf8").on("data", chunk => { log = (log + chunk).slice(-10000); });
+process.on("exit", () => child.kill());
+
+async function start() {
+  for (let i = 0; i < 240 && child.exitCode === null; i++) {
+    await sleep(250);
+    const port = log.match(/Tomcat started on port ([0-9]+)/)?.[1];
+    if (!port) continue;
+    const url = `http://127.0.0.1:${port}/api`;
+    const r = await fetch(url + "/workspace", {headers: {"X-Zhiping-Request": "web"}});
+    if (r.ok && (await r.json()).fairs?.length) return url;
+  }
+  throw new Error("Test service did not start. " + log);
+}
+
+function future(days) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+try {
+  await check(await start());
+} finally {
+  child.kill();
+}
+
+async function check(base) {
+  const cookies = {};
+  async function request(path, { actor, method = "GET", body, status = 200, raw = false } = {}) {
+    const headers = { "X-Zhiping-Request": "web" };
+    if (actor && cookies[actor]) headers.Cookie = cookies[actor];
+    const multipart = body instanceof FormData;
+    if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
+    const r = await fetch(base + path, {
+      method, headers, body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
+    });
+    if (r.headers.has("set-cookie") && actor) cookies[actor] = r.headers.get("set-cookie").split(";")[0];
+    const data = raw ? await r.text() : await r.json();
+    assert.ok([status].flat().includes(r.status), r.status + " " + method + " " + path + " " + JSON.stringify(data).slice(0, 250));
+    if (r.status >= 400) assert.equal(typeof data.message, "string");
+    return data;
+  }
+  const get = (path, actor, status) => request(path, {actor,status});
+  const post = (path,actor,body,status) => request(path,{actor,method:"POST",body,status});
+  const action = (name,actor,body,status) => post("/actions/"+name,actor,body,status);
+  const patch = (path,actor,body,status) => request(path,{actor,method:"PATCH",body,status});
+  const put = (path,actor,body,status) => request(path,{actor,method:"PUT",body,status});
+  const C = "candidate", Q = "qinghe.hr", X = "xinghe.hr", A = "admin";
+
+  const pub = await get("/workspace");
+  assert.equal(pub.companies.length, 7);
+  assert.equal(pub.fairs.length, 1);
+  assert.equal(pub.files, undefined);
+  assert.equal(pub.fairs[0].attendees, undefined);
+  const jobs = await get("/jobs");
+  const campusJobs = await get("/jobs?channel="+encodeURIComponent("校园招聘"));
+  assert.ok(jobs.length >= 15 && campusJobs.length >= 3);
+  const qingheJob = jobs.find(j => j.title === "前端开发工程师");
+  const xingheJob = jobs.find(j => j.title === "Java 开发工程师");
+  const candidates = await Promise.all([C,Q,X,A].map(actor => post("/session",actor,{username:actor,password:"demo-zhire"})));
+  const [candidate, qinghe, xinghe, admin] = candidates.map(x => x.user);
+  assert.deepEqual(candidates.map(x => x.user.role),["CANDIDATE","RECRUITER","RECRUITER","ADMIN"]);
+  const qPub = await get("/workspace", Q);
+  const xPub = await get("/workspace", X);
+  const adminPub = await get("/workspace", A);
+  const cw = await get("/workspace", C);
+  assert.equal(cw.interviews.filter(i => i.status === "SCHEDULED").length, 1);
+  assert.equal(qPub.approvals.length,3);
+  assert.equal((await get("/recruiter/applications",Q)).filter(x=>x.status==="SUBMITTED"&&x.resume_snapshot).length,3);
+  assert.ok((await get("/admin/jobs",A)).some(x=>x.title==="前端平台开发工程师"&&x.status==="PENDING"));
+  assert.equal(xPub.approvals.length,0);
+  assert.equal(adminPub.fairs.find(x=>x.id===pub.fairs[0].id).attendees[0].id,candidate.id);
+  assert.equal(adminPub.stats.trend.length,30);
+  assert.equal((await get("/workspace?from=2026-12-23&to=2026-12-23", A)).stats.trend.length,1);
+  await get("/admin/jobs", Q, 403);
+  await get("/recruiter/applications", A, 403);
+  console.log("PASS public, scoped workspaces, filters, statistics");
+
+  const initial = await get("/resume", C);
+  const vA = await put("/resume", C, {content:"示例版本 A",version:initial.version});
+  assert.equal(vA.version,initial.version+1);
+  const retries = await Promise.all([1,2,3,4].map(()=>post("/jobs/"+qingheJob.id+"/applications",C,{content:vA.content,version:vA.version})));
+  const a1 = retries[0];
+  assert.equal(new Set(retries.map(x=>x.id)).size,1);
+  const vB = await put("/resume", C, {content:"示例版本 B",version:vA.version});
+  await put("/resume", C, {content:"编辑冲突",version:vA.version},409);
+  const saves = await Promise.all([1,2].map(()=>put("/resume",C,{content:"并发版本",version:vB.version},[200,409])));
+  assert.equal(saves.filter(x=>x.version).length,1);
+  const current = await get("/resume", C);
+  await post("/jobs/"+xingheJob.id+"/applications",C,{content:vA.content,version:vA.version},409);
+  const a2 = await post("/jobs/"+xingheJob.id+"/applications",C,{content:current.content,version:current.version});
+  const same = await post("/jobs/"+qingheJob.id+"/applications",C,{content:vB.content,version:vB.version});
+  assert.equal(same.id,a1.id);
+  const qa = await get("/recruiter/applications",Q);
+  const xa = await get("/recruiter/applications",X);
+  assert.equal(qa.find(x=>x.id===a1.id).resume_snapshot,vA.content);
+  assert.equal(xa.find(x=>x.id===a2.id).resume_snapshot,current.content);
+  assert.ok(!qa.some(x=>x.id===a2.id)&&!xa.some(x=>x.id===a1.id));
+  await patch("/recruiter/applications/"+a1.id,X,{status:"VIEWED"},404);
+  await patch("/recruiter/applications/"+a1.id,Q,{status:"OFFER"},409);
+  await patch("/recruiter/applications/"+a1.id,Q,{status:"VIEWED"});
+  await action("note",Q,{application_id:a1.id,content:"示例内部备注"});
+  assert.equal((await get("/workspace",Q)).notes[0].content,"示例内部备注");
+  assert.equal((await get("/workspace",C)).notes,undefined);
+  await action("favorite",C,{id:qingheJob.id});
+  assert.ok((await get("/workspace",C)).favorites.includes(qingheJob.id));
+  await action("favorite",C,{id:qingheJob.id});
+  assert.ok(!(await get("/workspace",C)).favorites.includes(qingheJob.id));
+  await action("history",C,{id:qingheJob.id});
+  await action("history",C,{id:qingheJob.id});
+  await action("follow",C,{id:qinghe.companyId});
+  await action("profile",C,{city:"杭州",flag:true});
+  assert.equal((await get("/workspace",C)).profile.flag,true);
+  await action("join",C,{id:pub.fairs[0].id});
+  await action("join",C,{id:pub.fairs[0].id});
+  assert.equal((await get("/workspace",C)).fairs[0].count,1);
+  console.log("PASS versions, immutable per-company snapshots, retries, notes, favorites, fairs");
+
+  await action("message",C,{job_id:qingheJob.id,content:"共享简历",share_resume:true,version:current.version});
+  await action("message",X,{job_id:qingheJob.id,candidate_id:candidate.id,content:"越权"},404);
+  await action("message",Q,{job_id:qingheJob.id,candidate_id:candidate.id,content:"已收到"});
+  const qm = (await get("/workspace",Q)).messages.filter(x=>x.job_id===qingheJob.id);
+  assert.equal(qm[0].shared_resume,current.content);
+  assert.ok(!(await get("/workspace",X)).messages.some(x=>x.job_id===qingheJob.id));
+  assert.equal((await get("/workspace",C)).messages.find(x=>x.id===qm.at(-1).id).read,false);
+  await action("read",C,{job_id:qingheJob.id});
+  assert.equal((await get("/workspace",C)).messages.find(x=>x.id===qm.at(-1).id).read,true);
+  const racing = await Promise.all([
+    action("interview",Q,{application_id:a1.id,time:`${future(16)}T14:00`,place:"线上"},[200,409]),
+    action("interview",X,{application_id:a2.id,time:`${future(16)}T14:00`,place:"线上"},[200,409]),
+  ]);
+  assert.equal(racing.filter(x=>x.ok).length,1);
+  await action("cancelInterview",racing[0].ok?Q:X,{id:racing.find(x=>x.ok).id});
+  const interview = await action("interview",Q,{application_id:a1.id,time:`${future(15)}T14:00`,place:"线上"});
+  await action("interview",X,{application_id:a2.id,time:`${future(15)}T14:30`,place:"办公室"},409);
+  await action("interview",X,{application_id:a1.id,time:`${future(15)}T15:00`,place:"越权"},404);
+  await action("interview",Q,{id:interview.id,application_id:a1.id,time:`${future(15)}T16:00`,place:"改期"});
+  assert.equal((await get("/workspace",C)).interviews.find(x=>x.id===interview.id).place,"改期");
+  await action("cancelInterview",Q,{id:interview.id});
+  assert.equal((await get("/workspace",C)).interviews.find(x=>x.id===interview.id).status,"CANCELLED");
+  assert.ok((await get("/applications",C)).find(x=>x.id===a1.id).history.some(x=>x.note==="面试已取消"));
+  console.log("PASS resume sharing, messages, unread, interviews, calendar conflicts and history");
+
+  const file = new FormData();
+  file.set("file", new Blob(["附件简历演示"],{type:"text/plain"}),"简历.txt");
+  const uploaded = await post("/files",C,file);
+  assert.equal((await request("/files/"+uploaded.id,{actor:C,raw:true})), "附件简历演示");
+  await get("/files/"+uploaded.id,Q,403);
+  const approval = await action("approval",Q,{title:"验收职位",department:"工程",count:1,reason:"测试自动化"});
+  await action("approve",X,{id:approval.id,status:"APPROVED"},404);
+  await action("approve",Q,{id:approval.id,status:"APPROVED",note:"同意"});
+  const input={
+    title:"验收职位",salary:"20–30K",city:"杭州",experience:"1–3年",education:"本科",skills:"Java",
+    description:"职责",requirements:"专业知识",district:"西湖区",address:"杭州西湖区",category:"技术",
+    channel:"校园招聘",approval_id:approval.id,
+  };
+  await post("/recruiter/jobs",X,input,404);
+  const created = await post("/recruiter/jobs",Q,input);
+  await get("/jobs/"+created.id,undefined,404);
+  await patch("/admin/jobs/"+created.id,A,{status:"OPEN",note:""},400);
+
+  await patch("/admin/jobs/"+created.id,A,{status:"OPEN",note:"通过"});
+  await patch("/admin/jobs/"+created.id,A,{status:"OPEN",note:"重复"},409);
+  assert.equal((await get("/jobs/"+created.id)).district,"西湖区");
+  const a3 = await post("/jobs/"+created.id+"/applications",C,{file_id:uploaded.id});
+  assert.equal(await request("/applications/"+a3.id+"/file",{actor:Q,raw:true}),"附件简历演示");
+  await get("/applications/"+a3.id+"/file",X,404);
+  await action("editJob",Q,{...input,id:created.id,title:"验收职位已编辑"});
+  await get("/jobs/"+created.id,undefined,404);
+  await patch("/admin/jobs/"+created.id,A,{status:"OPEN",note:"通过复审"});
+  await action("jobStatus",Q,{id:created.id,status:"CLOSED"});
+  await get("/jobs/"+created.id,undefined,404);
+  const report = await action("report",C,{job_id:qingheJob.id,title:"虚构举报",content:"错误示例"});
+  await action("resolve",A,{id:report.id,result:"已核实为演示"});
+  assert.equal((await get("/workspace",C)).reports.find(x=>x.id===report.id).result,"已核实为演示");
+  await action("settings",A,{name:"智聘云图",configNote:"运营内部信息"});
+  const settings = (await get("/workspace",A)).settings;
+  assert.equal(settings.name,"智聘云图");
+  assert.equal(settings.configNote,"运营内部信息");
+  const publicView = await get("/workspace");
+  assert.equal(publicView.platform.name,"智聘云图");
+  assert.equal(publicView.platform.configNote,undefined);
+  assert.equal(publicView.settings,undefined);
+  await action("member",A,{id:admin.id,department:"运营",permissions:["users"]},409);
+  await action("userStatus",A,{id:admin.id,status:"DISABLED"},409);
+  await action("companyStatus",A,{id:xinghe.companyId,status:"DISABLED",reason:"验收停用"});
+  await get("/jobs/"+xingheJob.id,undefined,404);
+  await get("/recruiter/jobs",X,403);
+  await action("userStatus",A,{id:candidate.id,status:"DISABLED",reason:"验收停用"});
+  await get("/session",C,401);
+  await action("userStatus",A,{id:candidate.id,status:"ACTIVE"});
+  await get("/session",C,401);
+  console.log("PASS attachment access, approval and review workflow, reports, settings, permission guards and session invalidation");
+}

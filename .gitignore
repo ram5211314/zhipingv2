@@ -10,3 +10,13 @@ target/
 *.log
 __pycache__/
 .venv/
+runtime/
+*.mv.db
+*.trace.db
+*.pem
+*.key
+*.zip
+*.local
+.idea/
+.vscode/
+*.iml

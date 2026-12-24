@@ -1,150 +1,423 @@
-<header class="top">
-  <div class="brand" aria-label="智聘云图"><span class="cloud" aria-hidden="true">☁</span>智聘云图</div>
-  <span v-if="!candidate" class="edition">{{ roles[user.role] }}</span>
-  <nav v-if="candidate" class="top-nav" aria-label="应聘导航">
-    <button v-for="[key, label] in links" :key="key" :class="{active: view === key}" @click="navigate(key)">{{ label }}</button>
-  </nav>
-  <div class="account">
-    <template v-if="user"><span class="avatar">{{ user.name.slice(-1) }}</span><span>{{ user.name }}</span><button class="text-button" @click="logout">退出</button></template>
-    <button v-else class="outline" @click="loginOpen = true">登录</button>
-  </div>
-</header>
-
-<div :class="['workspace', {staff: !candidate}]">
-  <aside v-if="!candidate" class="sidebar">
-    <nav aria-label="工作区导航">
-      <button v-for="[key, label] in links" :key="key" :class="{active: view === key}" @click="navigate(key)">
-        <span aria-hidden="true">{{ ({'recruiter-jobs':'▤', publish:'＋', candidates:'♙', review:'✓'})[key] }}</span>{{ label }}
-      </button>
-    </nav>
-  </aside>
-
-  <main class="content">
-    <p v-if="message && !loginOpen && !applyOpen" :class="['notice', {error: failed}]" role="status">{{ message }}</p>
-    <section v-if="view === 'jobs'" :class="['jobs-view', {'mobile-detail': mobileDetail}]">
-      <form class="filters card" @submit.prevent="search">
-        <div class="finder">
-          <label class="visually-hidden" for="search-input">搜索职位、公司或技能</label>
-          <select v-model="filters.city" aria-label="工作城市"><option value="">全部城市</option><option>杭州</option><option>上海</option></select>
-          <input id="search-input" v-model="filters.q" type="search" placeholder="搜索职位、公司或技能" />
-          <button class="primary">搜索</button>
+<staff v-if="staff" :user="user" @logout="logout"></staff>
+<div v-else class="candidate-app" :class="{ 'c-printing': printing }">
+  <header class="c-topbar">
+    <div class="c-top-inner">
+      <a class="c-brand" href="#/" aria-label="智聘云图首页" @click="goHome"><img src="/art/brand.webp" alt="智聘云图"></a>
+      <button type="button" class="c-city" @click="dialog = 'city'"><ico name="pin" :size="18" /> {{ city }} <ico name="down" :size="15" /></button>
+      <nav class="c-top-nav" aria-label="主导航">
+        <a v-for="[key, label] in topNav" :key="key" :href="key === 'home' ? '#/' : '#/' + key" :class="{ active: page === key || (key === 'jobs' && page === 'job') || (key === 'companies' && page === 'company') }">{{ label }}</a>
+      </nav>
+      <div class="c-top-account">
+        <button type="button" class="c-line-button" :class="{ active: ['messages', 'chat'].includes(page) }" @click="privateNav('messages')"><ico name="message" :size="21" /> 消息 <span v-if="unread" class="c-alert">{{ unread }}</span></button>
+        <button type="button" class="c-line-button" :class="{ active: page === 'resume' }" @click="privateNav('resume')"><ico name="file" :size="22" /> 我的简历</button>
+        <button v-if="user" type="button" class="c-account-name" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen"><img src="/art/lin.webp" alt=""> {{ workspace.profile.name || user.name }} <ico name="down" :size="15" /></button>
+        <button v-else class="c-btn c-primary c-login-trigger" type="button" @click="askLogin()"><ico name="user" :size="17" /> 登录</button>
+        <div v-if="user && menuOpen" class="c-menu c-panel">
+          <a href="#/profile">个人中心</a><a href="#/applications">我的投递</a><a href="#/favorites">我的收藏</a><a href="#/history">浏览记录</a>
+          <button type="button" @click="openProfile()">账号设置</button><button v-if="workspace.platform?.contact || workspace.platform?.announcement" type="button" @click="menuOpen = false; dialog = 'help'">帮助与反馈</button><button type="button" @click="logout">退出登录</button>
         </div>
-        <div class="refine"><label for="experience">工作经验</label><select id="experience" v-model="filters.experience" @change="search"><option value="">不限</option><option>1–3年</option><option>3–5年</option><option>5–10年</option></select></div>
-      </form>
-      <div class="job-split">
-        <div class="job-list card">
-          <div class="list-caption"><strong>{{ rows.length }} 个职位</strong><span>综合排序</span></div>
-          <p v-if="!rows.length" class="empty">没有符合条件的职位</p>
-          <button v-for="item in rows" :key="item.id" :class="['job-row', {selected: job?.id === item.id}]" @click="pickJob(item.id)">
-            <span class="row-title"><strong>{{ item.title }}</strong><b class="salary">{{ item.salary }}</b></span>
-            <span class="meta">{{ item.city }} · {{ item.experience }} · {{ item.education }}</span>
-            <span class="employer"><i class="company-mark">{{ item.mark }}</i>{{ item.company }}<span>· {{ item.industry }}</span></span>
-          </button>
+      </div>
+    </div>
+  </header>
+
+  <header v-if="!['home', 'jobs', 'companies', 'messages', 'profile'].includes(page)" class="c-mobile-title">
+    <button type="button" aria-label="返回" @click="back(page === 'company' ? 'companies' : page === 'chat' ? 'messages' : ['resume', 'applications', 'favorites', 'history', 'interviews', 'reports'].includes(page) ? 'profile' : 'home')"><ico name="back" :size="21" /></button>
+    <strong>{{ title }}</strong>
+    <button v-if="['job','company'].includes(page)" type="button" aria-label="分享" @click="shareUrl"><ico name="share" :size="18" /></button>
+    <button v-else-if="page === 'resume' && user" type="button" class="c-link" @click="showPreview()">预览</button>
+    <button v-else-if="page === 'chat'" type="button" aria-label="求职助手" @click="openAi('chat')"><ico name="sparkles" :size="19" /></button>
+    <select v-else-if="page === 'applications'" v-model="appPeriod" aria-label="投递时间"><option value="30">最近一个月</option><option value="90">最近三个月</option><option value="">全部时间</option></select>
+    <span v-else></span>
+  </header>
+
+  <main class="c-main" :class="'c-page-' + page">
+    <div v-if="loadError && !currentJob" class="c-panel c-empty c-load-error"><ico name="file" :size="32" /><strong>{{ loadError }}</strong><button type="button" class="c-btn c-primary" @click="boot">重试</button><a href="#/" class="c-link">返回首页</a></div>
+    <section v-if="privatePages.has(page) && !user" class="c-panel c-empty">
+      <ico name="lock" :size="35" /><h1>{{ title || '我的消息' }}</h1><p>登录后查看你的求职记录。</p><button class="c-btn c-primary" type="button" @click="askLogin()">立即登录</button><a class="c-link" href="#/">返回首页</a>
+    </section>
+
+    <template v-else-if="page === 'home' || page === 'jobs' || page === 'overseas' || page === 'campus'">
+      <div v-if="page === 'home'" class="c-mobile-home-head">
+        <a class="c-brand" href="#/" aria-label="智聘云图首页" @click="goHome"><img src="/art/brand.webp" alt="智聘云图"></a>
+        <button type="button" class="c-city" @click="dialog = 'city'"><ico name="pin" :size="13" /> {{ city }} <ico name="down" :size="12" /></button>
+        <button type="button" class="c-map-mobile" @click="openMap"><ico name="map" :size="18" /> 地图</button>
+      </div>
+      <section v-if="page === 'home'" class="c-search-area">
+        <div class="c-search-row">
+          <form class="c-search" @submit.prevent="search()">
+            <label class="c-search-category">
+              <select v-model="filters.category" aria-label="职位类型">
+                <option value="">职位类型</option><option v-for="[, label] in categoryRows.slice(0, 5)" :key="label">{{ label }}</option>
+              </select><ico name="down" :size="17" />
+            </label>
+            <ico name="search" :size="25" />
+            <input v-model="filters.q" aria-label="搜索职位、公司或关键词" placeholder="搜索职位、公司或关键词">
+            <button type="submit" class="c-primary">搜索</button>
+          </form>
+          <button class="c-btn c-outline c-map-button" type="button" @click="openMap"><ico name="map" :size="26" /> 地图找工作</button>
         </div>
-        <article v-if="job" class="job-detail card">
-          <button class="mobile-back text-button" @click="mobileDetail = false">‹ 返回职位列表</button>
-          <div class="job-heading">
-            <div><h1>{{ job.title }} <span class="salary">{{ job.salary }}</span></h1><p class="meta">{{ job.city }} · {{ job.experience }} · {{ job.education }}</p></div>
-            <button class="primary apply-action" @click="openApply">立即投递</button>
+        <div v-if="page === 'home'" class="c-hot"><strong>热门搜索</strong><button v-for="word in hotWords" :key="word" type="button" @click="clearFilters(); search(word)">{{ word }}</button></div>
+      </section>
+
+      <template v-if="page === 'home'">
+        <section class="c-hero">
+          <div class="c-categories c-panel">
+            <div v-for="[icon, label, children] in categoryRows" :key="label" class="c-category">
+              <button type="button" class="c-category-title" @click="clearFilters(); search('', children.length ? label : '')"><ico :name="icon" :size="24" /> {{ label }}</button>
+              <button v-for="word in children" :key="word" type="button" @click="clearFilters(); search(word)">{{ word }}</button>
+              <button class="c-category-next" type="button" :aria-label="'查看' + label + '职位'" @click="clearFilters(); search('', children.length ? label : '')"><ico name="right" :size="18" /></button>
+            </div>
           </div>
-          <div class="employer employer-panel"><i class="company-mark">{{ job.mark }}</i><div><strong>{{ job.company }}</strong><p class="meta">{{ job.industry }}</p></div></div>
-          <div class="tags"><span v-for="skill in job.skills.split(',')" :key="skill">{{ skill.trim() }}</span></div>
-          <section class="job-section"><h2>职位描述</h2><p class="lines">{{ job.description }}</p></section>
-          <section class="job-section"><h2>任职要求</h2><p class="lines">{{ job.requirements }}</p></section>
-          <section class="job-section"><h2>工作地点</h2><p>{{ job.city }}</p></section>
-        </article>
-      </div>
-    </section>
+          <div class="c-banner" :class="'c-banner-' + banner">
+            <a v-if="banner === 0" href="#/campus" aria-label="进入 2027 届校园招聘"><img src="/art/campus.webp" alt="2027 届校园招聘 · 实习 · 校招 · 提前批 · 进入校招"></a>
+            <a v-else-if="banner === 1" class="c-banner-content" href="#/companies"><strong>发现心仪企业</strong><p>查看企业环境与在招岗位</p><span class="c-btn c-primary">看公司 <ico name="arrow" /></span></a>
+            <a v-else class="c-banner-content" href="#/overseas"><strong>海外招聘</strong><p>浏览海外招聘机会</p><span class="c-btn c-primary">查看职位 <ico name="arrow" /></span></a>
+            <div class="c-banner-dots" aria-label="首页横幅"><button v-for="(label, index) in ['校园招聘','看公司','海外招聘']" :key="label" type="button" :aria-label="label" :aria-pressed="banner === index" :class="{ active: banner === index }" @click="banner = index"></button></div>
+          </div>
+          <aside class="c-summary c-panel">
+            <div class="c-who"><img v-if="user" src="/art/lin.webp" alt=""><span v-else class="c-guest-avatar"><ico name="user" :size="31" /></span><div><strong>{{ user ? (workspace.profile.name || user.name) : '欢迎来到智聘云图' }}</strong><small v-if="user"><i></i>{{ workspace.profile.status || '在职，考虑机会' }}</small><small v-else>登录查看你的求职进展</small></div></div>
+            <div class="c-stats"><button v-for="[key, count, label] in profileStats" :key="key" type="button" @click="privateNav(key)"><strong>{{ user ? count : '—' }}</strong><span>{{ label }}</span></button></div>
+            <div class="c-summary-links"><button type="button" @click="privateNav('favorites')"><ico name="star" :size="21" /> 我的收藏</button><button type="button" @click="privateNav('history')"><ico name="clock" :size="21" /> 浏览记录</button></div>
+            <button type="button" class="c-btn c-soft c-summary-cta" @click="user ? go('resume') : askLogin()">{{ user ? '编辑在线简历' : '立即登录' }}</button>
+          </aside>
+        </section>
 
-    <section v-else class="desk-page">
-      <div class="page-heading"><h1>{{ title }}</h1><button v-if="view === 'recruiter-jobs'" class="primary" @click="navigate('publish')">＋ 发布职位</button></div>
-
-      <form v-if="view === 'resume'" class="card panel form" @submit.prevent="saveResume">
-        <div class="identity"><span class="avatar large">{{ user.name.slice(-1) }}</span><div><h2>{{ user.name }}</h2><span class="meta">在线简历</span></div></div>
-        <label for="resume-content">简历内容</label>
-        <textarea id="resume-content" v-model="resume" rows="12" maxlength="12000" required placeholder="求职意向、工作经历、教育经历和技能"></textarea>
-        <div class="actions"><button class="primary" :disabled="busy">保存简历</button></div>
-      </form>
-
-      <div v-if="view === 'applications'" class="card panel applications">
-        <p v-if="!rows.length" class="empty">还没有投递记录</p>
-        <details v-for="(item, index) in rows" :key="item.id" :open="index === 0">
-          <summary>
-            <i class="company-mark">{{ item.mark }}</i>
-            <div><strong>{{ item.title }} <b class="salary">{{ item.salary }}</b></strong><p class="meta">{{ item.company }} · {{ item.city }}</p></div>
-            <time>{{ date(item.applied_at) }}</time><span class="status">{{ applicantStages[item.status] }}</span>
-          </summary>
-          <ol class="timeline"><li v-for="event in item.history" :key="event.changed_at + event.status"><strong>{{ applicantStages[event.status] }}</strong><time>{{ date(event.changed_at) }}</time></li></ol>
-        </details>
-      </div>
-
-      <div v-if="view === 'recruiter-jobs'" class="card table-wrap">
-        <table>
-          <thead><tr><th>职位名称</th><th>城市</th><th>薪资</th><th>状态</th><th>更新时间</th><th>审核意见</th></tr></thead>
-          <tbody><tr v-for="item in rows" :key="item.id"><td><strong>{{ item.title }}</strong></td><td>{{ item.city }}</td><td>{{ item.salary }}</td><td><span class="status">{{ jobStages[item.status] }}</span></td><td>{{ date(item.updated_at) }}</td><td>{{ item.review_note || '—' }}</td></tr></tbody>
-        </table>
-        <p v-if="!rows.length" class="empty">还没有发布过职位</p>
-      </div>
-
-      <form v-if="view === 'publish'" class="card panel form" @submit.prevent="publish">
-        <div class="field-grid">
-          <label v-for="[key, label], index in jobFields" :key="key" :class="{wide: index >= 6}">
-            {{ label }}
-            <textarea v-if="index >= 6" v-model="publishForm[key]" rows="4" maxlength="4000" required></textarea>
-            <input v-else v-model="publishForm[key]" :maxlength="key === 'skills' ? 240 : 80" required />
-          </label>
+        <div class="c-feed-tabs c-tabs">
+          <button v-for="[key, label] in [['recommend', '推荐职位'], ['new', '最新发布'], ['near', '附近职位']]" :key="key" type="button" :class="{ active: feed === key }" @click="feed = key"><span class="c-pc-text">{{ label }}</span><span class="c-mobile-text">{{ { recommend: '推荐', new: '最新', near: '附近' }[key] }}</span></button>
+          <button type="button" class="c-filter-action" @click="dialog = 'filters'"><ico name="sliders" :size="23" /> <span class="c-pc-text">求职偏好</span><span class="c-mobile-text">筛选</span></button>
         </div>
-        <div class="actions"><button type="button" class="outline" @click="navigate('recruiter-jobs')">返回</button><button class="primary" :disabled="busy">提交审核</button></div>
-      </form>
+        <div class="c-card-grid">
+          <job-card v-for="row in recommendations" :key="row.id" :row="row" @chat="chat" />
+          <div v-if="initialized && !recommendations.length && !loadError" class="c-panel c-empty c-full">{{ city }} 暂无在招职位 <button class="c-link" type="button" @click="dialog = 'city'">切换城市</button><button class="c-link" type="button" @click="clearFilters(); go('jobs')">查看全部职位</button></div>
+        </div>
+      </template>
 
-      <div v-if="view === 'candidates' || view === 'review'" class="work-split">
-        <div class="card job-list">
-          <p v-if="!rows.length" class="empty">{{ view === 'candidates' ? '还没有候选人投递' : '暂无待审职位' }}</p>
-          <button v-for="item in rows" :key="item.id" :class="['job-row', {selected: selected?.id === item.id}]" @click="selectedId = item.id; reviewNote = ''">
-            <span class="row-title"><strong>{{ item.candidate || item.title }}</strong><span class="status">{{ applicantStages[item.status] || jobStages[item.status] }}</span></span>
-            <span class="meta">{{ item.candidate ? item.title : item.company }}</span>
+      <template v-if="page === 'jobs'">
+        <section class="c-panel c-jobs-filter-box">
+          <div class="c-job-search-head">
+            <div class="c-intents c-tabs">
+              <strong>求职意向</strong>
+              <button type="button" :class="{ active: !intentActive }" @click="selectIntent('')">推荐</button>
+              <button v-for="term in intents" :key="term" type="button" :class="{ active: intentActive === term }" @click="selectIntent(term)">{{ term }} · {{ city }}</button>
+              <button type="button" aria-label="添加求职意向" @click="openIntent"><ico name="plus" :size="19" /></button>
+            </div>
+            <section class="c-search-area c-search-compact">
+              <div class="c-search-row">
+                <form class="c-search" @submit.prevent="search()">
+                  <ico name="search" :size="24" /><input v-model="filters.q" aria-label="搜索职位、公司或关键词" placeholder="搜索职位、公司"><button type="submit" class="c-primary">搜索</button>
+                </form>
+                <button class="c-btn c-outline c-map-button" type="button" @click="openMap"><ico name="map" :size="23" /> 地图找工作</button>
+              </div>
+            </section>
+          </div>
+          <div class="c-filter-panel">
+            <label v-for="[key, label, choices] in filterOptions" :key="key">
+              <select v-model="filters[key]" :aria-label="label"><option value="">{{ label }}</option><option v-for="choice in choices" :key="choice">{{ choice }}</option></select><ico name="down" :size="15" />
+            </label>
+            <button type="button" class="c-link" @click="clearFilters">重置筛选</button>
+          </div>
+        </section>
+      </template>
+
+      <template v-if="page === 'campus' || page === 'overseas'">
+        <div v-if="page === 'campus'" class="c-channel-hero"><img src="/art/campus.webp" alt="2027 届校园招聘"><div><h1>校园招聘</h1><p>浏览校招职位，查找线下与线上招聘会。</p><button type="button" class="c-btn c-primary" @click="clearFilters(); filters.channel = '校园招聘'; search('')">查看校招职位 <ico name="arrow" /></button></div></div>
+        <div v-else class="c-channel-hero c-channel-overseas"><div><h1>海外招聘</h1><p>发现海外岗位与跨境业务机会。</p><button type="button" class="c-btn c-primary" @click="clearFilters(); filters.channel = '海外招聘'; search('')">筛选海外职位 <ico name="arrow" /></button></div><ico name="globe" :size="100" /></div>
+        <template v-if="page === 'campus'">
+          <h2>招聘会</h2>
+          <div class="c-card-grid"><article v-for="fair in workspace.fairs" :key="fair.id" class="c-panel c-fair"><h3>{{ fair.title }}</h3><p><ico name="calendar" /> {{ date(fair.time) }}</p><p><ico name="pin" /> {{ fair.place }}</p><div class="c-row"><span>{{ fair.count || 0 }} 人报名</span><button type="button" class="c-btn c-primary" :disabled="fair.joined || fair.status !== 'OPEN'" @click="joinFair(fair)">{{ fair.joined ? '已报名' : fair.status === 'OPEN' ? '立即报名' : '已结束' }}</button></div></article></div>
+          <div v-if="!workspace.fairs.length" class="c-panel c-empty">暂无招聘会</div>
+        </template>
+        <h2>{{ page === 'campus' ? '校招职位' : '海外职位' }}</h2>
+        <div class="c-card-grid"><job-card v-for="row in jobs.filter(j => j.channel === (page === 'campus' ? '校园招聘' : '海外招聘'))" :key="row.id" :row="row" @chat="chat" /></div>
+        <div v-if="!jobs.some(j => j.channel === (page === 'campus' ? '校园招聘' : '海外招聘'))" class="c-panel c-empty">暂无职位 <a href="#/jobs" class="c-link">查看全部职位</a></div>
+      </template>
+    </template>
+
+    <div v-if="page === 'job' || page === 'jobs'" class="c-detail-layout" :class="{ 'c-split-layout': page === 'jobs' }">
+      <aside v-if="page === 'jobs'" class="c-split-list">
+        <div class="c-list-count c-row"><span><strong>{{ filteredJobs.length }}</strong> 个职位</span><select v-model="jobSort" aria-label="职位排序"><option value="recommend">推荐排序</option><option value="latest">最新发布</option><option value="salary">薪资从高到低</option></select></div>
+        <div v-if="!filteredJobs.length" class="c-panel c-empty"><ico name="search" :size="31" /><p>暂无符合条件的职位</p><button type="button" class="c-link" @click="clearFilters">清空筛选</button></div>
+        <article v-for="row in filteredJobs" :key="row.id" class="c-split-result c-panel" :class="{ active: sameId(splitJob?.id, row.id) }">
+          <button type="button" @click="selectSplit(row)">
+            <span class="c-row"><strong>{{ row.title }}</strong><b class="c-salary">{{ row.salary }}</b></span>
+            <span class="c-meta">{{ row.city }}{{ row.district ? ' · ' + row.district : '' }} ｜ {{ row.experience }} ｜ {{ row.education }}</span>
+            <span class="c-company-link"><logo :row="row" /> {{ row.company }}</span>
           </button>
-        </div>
-        <article v-if="selected" class="card panel">
-          <h2>{{ selected.candidate || selected.title }}</h2>
-          <p class="meta">{{ selected.candidate ? selected.title : selected.company }}</p>
-          <template v-if="view === 'candidates'">
-            <section class="job-section"><h2>投递时的简历</h2><p class="lines">{{ selected.resume_snapshot }}</p></section>
-            <div v-if="stageChoices.length" class="actions"><button v-for="choice in stageChoices" :key="choice" :class="choice === 'REJECTED' ? 'outline' : 'primary'" @click="process(choice)" :disabled="busy">{{ ({VIEWED:'标记已查看', INTERVIEW:'进入面试', OFFER:'标记录用', REJECTED:'标记不合适'})[choice] }}</button></div>
-          </template>
-          <template v-else>
-            <section class="job-section"><h2>职位描述</h2><p class="lines">{{ selected.description }}</p></section>
-            <section class="job-section"><h2>任职要求</h2><p class="lines">{{ selected.requirements }}</p></section>
-            <form v-if="selected.status === 'PENDING'" class="form" @submit.prevent="review('OPEN')">
-              <label for="review-note">审核意见</label><textarea id="review-note" v-model="reviewNote" rows="3" maxlength="500" required></textarea>
-              <div class="actions"><button type="button" class="outline" @click="review('DECLINED')" :disabled="busy">驳回</button><button class="primary" :disabled="busy">通过并发布</button></div>
-            </form>
-            <p v-else-if="selected.review_note" class="notice">审核意见：{{ selected.review_note }}</p>
-          </template>
         </article>
-      </div>
-    </section>
-  </main>
-</div>
+      </aside>
+      <template v-for="job in [page === 'job' ? currentJob : splitJob]" :key="job?.id || 0">
+        <div v-if="job" class="c-detail-content">
+          <section class="c-panel c-detail-heading">
+            <div><div class="c-heading-line"><h1>{{ job.title }}</h1><strong class="c-salary">{{ job.salary }}</strong></div><div class="c-detail-meta"><span><ico name="pin" :size="16" /> {{ job.city }}{{ job.district ? '·' + job.district : '' }}</span><span><ico name="briefcase" :size="16" /> {{ job.experience }}</span><span><ico name="file" :size="16" /> {{ job.education }}</span></div></div>
+            <div class="c-job-actions">
+              <button type="button" class="c-btn c-neutral" :class="{ 'c-is-favorite': hasFlag('favorites', job.id) }" @click="changeFlag('favorite', 'favorites', job.id)"><ico name="star" /> {{ hasFlag('favorites', job.id) ? '已收藏' : '收藏' }}</button>
+              <button type="button" class="c-btn c-outline" @click="openApply(job)"><ico name="send" /> 投递简历</button><button type="button" class="c-btn c-primary" @click="chat(job)"><ico name="message" /> 立即沟通</button>
+            </div>
+          </section>
+          <div class="c-detail-grid">
+            <article class="c-panel c-description">
+              <a class="c-mobile-company c-company-link" :href="'#/company/' + job.company_id"><logo :row="job" /><span>{{ job.company }} <small>{{ companies.find(c => sameId(c.id, job.company_id))?.size }}</small></span><ico name="right" :size="16" /></a>
+              <div class="c-hr"><img src="/art/hr.webp" alt=""><div><strong>{{ job.hr_name || '招聘顾问' }}</strong><small>{{ job.company }} · 招聘经理</small></div><a v-if="page === 'jobs'" class="c-company-link c-split-company" :href="'#/company/' + job.company_id"><logo :row="job" /> {{ job.company }} <span class="c-link">公司主页 <ico name="right" :size="15" /></span></a><button v-else type="button" class="c-link c-report-button" @click="openReport(job)">举报</button></div>
+              <h2>职位描述</h2>
+              <div class="c-skills"><span v-for="skill in String(job.skills || '').split(/[,，、]/).filter(Boolean)" :key="skill">{{ skill }}</span></div>
+              <h3>岗位职责</h3><ol><li v-for="line in listText(job.description)" :key="line">{{ line }}</li></ol>
+              <h3>任职要求</h3><ol><li v-for="line in listText(job.requirements)" :key="line">{{ line }}</li></ol>
+              <h3>工作地点</h3><div class="c-row c-address"><span><ico name="pin" :size="16" /> {{ job.address || job.city + (job.district || '') }}</span><button type="button" class="c-link" @click="openMap(true)">查看地图 <ico name="right" :size="14" /></button></div>
+              <button type="button" class="c-map-preview" aria-label="查看工作地点" @click="openMap(true)"><img src="/art/map.webp" alt="工作地点地图示意"></button>
+              <button type="button" class="c-btn c-outline c-match" @click="openAi('match', job)"><ico name="sparkles" /> 查看简历匹配依据</button>
+              <a v-if="page === 'jobs'" class="c-link c-split-open" :href="'#/job/' + job.id">查看完整职位 <ico name="right" :size="15" /></a>
+            </article>
+            <aside v-if="page === 'job'" class="c-detail-side">
+              <section class="c-panel c-company-aside"><a :href="'#/company/' + job.company_id" class="c-company-link"><logo :row="job" /><span><strong>{{ job.company }}</strong><small>{{ job.industry }} · {{ companies.find(c => sameId(c.id, job.company_id))?.size || '企业招聘' }}</small></span></a><p>{{ companies.find(c => sameId(c.id, job.company_id))?.intro || '查看企业主页了解更多在招职位及企业信息。' }}</p><a class="c-btn c-outline" :href="'#/company/' + job.company_id">查看公司主页 <ico name="right" :size="15" /></a></section>
+              <section class="c-panel c-related"><h3>相似职位</h3><a v-for="row in (page === 'job' ? related : jobs.filter(item => !sameId(item.id, job.id)).slice(0, 3))" :key="row.id" :href="'#/job/' + row.id"><span class="c-row"><strong>{{ row.title }}</strong><b class="c-salary">{{ row.salary }}</b></span><span class="c-company-link"><logo :row="row" /> {{ row.company }}</span></a></section>
+            </aside>
+          </div>
+        </div>
+      </template>
+      <div v-if="page === 'job' && !currentJob && !loadError" class="c-panel c-empty">{{ initialized ? '正在读取职位详情…' : '正在加载…' }}</div>
+    </div>
 
-<div v-if="loginOpen || applyOpen" class="backdrop">
-  <section v-if="loginOpen" role="dialog" aria-modal="true" aria-labelledby="login-title" class="dialog card">
-    <div class="dialog-heading"><h2 id="login-title">登录智聘云图</h2><button class="text-button" aria-label="关闭登录" @click="closeLogin">×</button></div>
-    <p v-if="message" :class="['notice', {error: failed}]" role="status">{{ message }}</p>
-    <form class="form" @submit.prevent="submitLogin">
-      <label>账号<input v-model="login.username" autocomplete="username" maxlength="40" required /></label>
-      <label>密码<input v-model="login.password" type="password" autocomplete="current-password" maxlength="72" required /></label>
-      <button class="primary" :disabled="busy">登录</button>
-    </form>
-    <div class="demolist"><span>演示账号</span><button v-for="[name, label] in demoAccounts" :key="name" class="outline" @click="fill(name)">{{ label }}</button></div>
-  </section>
-  <section v-else role="dialog" aria-modal="true" aria-labelledby="apply-title" class="dialog card apply-dialog">
-    <div class="dialog-heading"><h2 id="apply-title">确认投递</h2><button class="text-button" aria-label="关闭投递" @click="applyOpen = false">×</button></div>
-    <p v-if="message" :class="['notice', {error: failed}]" role="status">{{ message }}</p>
-    <p class="employer"><i class="company-mark">{{ job.mark }}</i><strong>{{ job.company }} · {{ job.title }}</strong></p>
-    <h3>在线简历</h3>
-    <p v-if="resumePreview" class="preview lines">{{ resumePreview }}</p>
-    <p v-else class="empty">请先保存在线简历。</p>
-    <div class="actions"><button class="outline" @click="applyOpen = false; navigate('resume')">编辑简历</button><button class="primary" @click="submitApplication" :disabled="busy || !resumePreview">确认投递</button></div>
-  </section>
+    <template v-if="page === 'companies'">
+      <section class="c-company-filters c-panel">
+        <div class="c-row c-company-page-head"><h1>公司</h1><button class="c-city" type="button" @click="dialog = 'city'"><ico name="pin" :size="16" /> {{ city }} <ico name="down" :size="13" /></button></div>
+        <label class="c-small-search"><ico name="search" :size="18" /><input v-model="companyQuery" placeholder="搜索公司" aria-label="搜索公司"></label>
+        <div class="c-inline-filters">
+          <select v-model="industry" aria-label="行业"><option value="">行业</option><option v-for="value in [...new Set(companies.map(item => item.industry).filter(Boolean))]" :key="value">{{ value }}</option></select>
+          <select v-model="companySize" aria-label="规模"><option value="">规模</option><option v-for="value in [...new Set(companies.map(item => item.size).filter(Boolean))]" :key="value">{{ value }}</option></select>
+          <select v-model="companyCount" aria-label="招聘阶段"><option value="">招聘阶段</option><option value="open">在招</option><option value="closed">暂无职位</option></select>
+          <select v-model="companyRegion" aria-label="区域"><option value="">区域</option><option v-for="value in cities" :key="value">{{ value }}</option></select>
+        </div>
+        <div class="c-tabs"><button type="button" :class="{ active: companyTab === 'all' }" @click="companyTab = 'all'">推荐公司</button><button type="button" :class="{ active: companyTab === 'following' }" @click="user ? companyTab = 'following' : askLogin(() => companyTab = 'following')">我的关注</button></div>
+      </section>
+      <div class="c-card-grid c-company-cards">
+        <article v-for="item in visibleCompanies" :key="item.id" class="c-panel c-company-tile">
+          <div class="c-row"><a :href="'#/company/' + item.id" class="c-company-link"><logo :row="item" /><span><strong>{{ item.name }}</strong><small>{{ item.industry }} · {{ item.size || '规模未公开' }}</small></span></a><a class="c-link" :href="'#/company/' + item.id">在招 {{ jobsFor(item.id).length }} <ico name="right" :size="14" /></a></div>
+          <a v-if="jobsFor(item.id)[0]" :href="'#/job/' + jobsFor(item.id)[0].id" class="c-row c-company-hot"><span>{{ jobsFor(item.id)[0].title }}</span><b class="c-salary">{{ jobsFor(item.id)[0].salary }}</b></a>
+        </article>
+        <div v-if="!visibleCompanies.length" class="c-panel c-empty c-full">暂无符合条件的公司 <button type="button" class="c-link" @click="companyQuery = ''; industry = ''; companySize = ''; companyCount = ''; companyRegion = ''; companyTab = 'all'">查看全部公司</button></div>
+      </div>
+    </template>
+
+    <template v-if="page === 'company'">
+      <template v-if="company">
+        <section class="c-panel c-company-cover"><img src="/art/office.webp" alt="企业办公楼示意"><div class="c-company-cover-info"><logo :row="company" /><div><h1>{{ company.name }}</h1><p>{{ company.city || company.address?.slice(0, 2) || city }} · {{ company.industry }} · {{ company.size || '企业' }}</p><button type="button" class="c-btn c-outline" @click="changeFlag('follow', 'follows', company.id)"><ico :name="hasFlag('follows', company.id) ? 'check' : 'plus'" :size="16" /> {{ hasFlag('follows', company.id) ? '已关注' : '关注' }}</button></div></div></section>
+        <div class="c-company-grid">
+          <section class="c-panel c-company-main">
+            <div class="c-tabs"><button type="button" :class="{ active: companyPageTab === 'intro' }" @click="companyPageTab = 'intro'">公司介绍</button><button type="button" :class="{ active: companyPageTab === 'jobs' }" @click="companyPageTab = 'jobs'">在招职位 {{ companyJobs.length }}</button></div>
+            <template v-if="companyPageTab === 'intro'">
+              <h2>公司简介</h2><p>{{ company.intro || company.name + '正在智聘云图招聘，有关岗位与招聘要求可查看在招职位。' }}</p>
+              <h2>办公环境</h2><div class="c-office-photos"><img src="/art/office.webp" alt="办公楼示意"><img src="/art/room.webp" alt="工作区示意"><img src="/art/lounge.webp" alt="休息区示意"></div>
+            </template>
+            <div v-else class="c-company-job-list"><job-card v-for="row in companyJobs" :key="row.id" :row="row" @chat="chat" /><p v-if="!companyJobs.length">暂无在招职位</p></div>
+          </section>
+          <aside>
+            <section class="c-panel c-related"><div class="c-row"><h3>热招职位</h3><button type="button" class="c-link" @click="companyPageTab = 'jobs'">查看全部 <ico name="right" :size="14" /></button></div><a v-for="row in companyJobs.slice(0, 3)" :key="row.id" :href="'#/job/' + row.id"><span class="c-row"><strong>{{ row.title }}</strong><b class="c-salary">{{ row.salary }}</b></span><small>{{ row.city }}{{ row.district ? '·' + row.district : '' }} ｜ {{ row.experience }} ｜ {{ row.education }}</small></a><p v-if="!companyJobs.length">暂无在招职位</p></section>
+            <section class="c-panel c-company-location"><h3>公司地址</h3><button type="button" class="c-map-preview" aria-label="查看公司地址" @click="openMap(true)"><img src="/art/map.webp" alt="公司位置地图示意"></button><small><ico name="pin" :size="14" /> {{ company.address || '地址暂未公开' }}</small></section>
+          </aside>
+        </div>
+      </template>
+      <div v-else-if="initialized" class="c-panel c-empty">该公司暂不可查看 <a href="#/companies" class="c-link">返回公司列表</a></div>
+    </template>
+
+    <div v-if="user && ['messages', 'chat'].includes(page)" class="c-messages-layout" :class="{ 'c-chat-open': page === 'chat' }">
+      <aside class="c-panel c-inbox">
+        <div class="c-row"><h1>消息</h1><button class="c-subtle-button" type="button" @click="markAll"><ico name="check" :size="15" /> 全部已读</button></div>
+        <label class="c-small-search"><ico name="search" :size="16" /><input v-model="messageQuery" placeholder="搜索联系人、公司" aria-label="搜索联系人、公司"></label>
+        <div class="c-tabs"><button v-for="[key, label] in [['all','全部'], ['unread','未读'], ['interview','面试邀请']]" :key="key" type="button" :class="{ active: messageTab === key }" @click="messageTab = key">{{ label }}{{ key === 'unread' && unread ? ' ' + unread : '' }}</button></div>
+        <button v-if="messageTab !== 'interview'" type="button" class="c-conversation c-row" @click="showNotices"><span class="c-notice-avatar"><ico name="bell" :size="20" /></span><span class="c-conversation-copy"><strong>系统通知</strong><small>{{ workspace.notices[0]?.content || '查看求职动态' }}</small></span><span v-if="workspace.notices.some(item => !item.read)" class="c-dot"></span></button>
+        <button v-for="item in visibleChats" :key="item.id" type="button" class="c-conversation c-row" :class="{ active: sameId(item.id, messageSelected) }" @click="selectChat(item.id)">
+          <img src="/art/hr.webp" alt=""><span class="c-conversation-copy"><strong>{{ item.name }} <small>{{ item.company }}</small></strong><small>{{ item.messages.at(-1)?.content }}</small></span>
+          <span class="c-conversation-time">{{ date(item.messages.at(-1)?.time).slice(11) }} <b v-if="item.unread" class="c-alert">{{ item.unread }}</b></span>
+        </button>
+        <p v-if="!visibleChats.length" class="c-inbox-empty">暂无会话</p>
+      </aside>
+
+      <section class="c-panel c-conversation-panel">
+        <template v-if="messageSelected">
+          <div class="c-chat-heading c-row"><div class="c-hr"><img src="/art/hr.webp" alt=""><div><strong>{{ activeChat?.name || chatJob?.company || '招聘顾问' }}</strong><small>{{ activeChat?.company || chatJob?.company }} · 招聘顾问</small></div></div><button type="button" class="c-link" @click="openAi('chat')"><ico name="sparkles" :size="16" /> 求职助手</button></div>
+          <div class="c-chat-job-strip c-row"><div><strong><ico name="briefcase" :size="17" /> {{ chatJob?.title || activeChat?.title || '沟通职位' }}</strong><b class="c-salary">{{ chatJob?.salary }}</b></div><a :href="'#/job/' + messageSelected" class="c-link">查看职位 <ico name="right" :size="15" /></a></div>
+          <div ref="conversationEl" class="c-chat-scroll">
+            <div v-if="!activeChat?.messages.length" class="c-chat-start">发一条消息，开始和招聘方沟通。</div>
+            <div v-for="message in activeChat?.messages || []" :key="message.id" class="c-message" :class="{ own: sameId(message.sender_id, user.id) }">
+              <time>{{ date(message.time) }}</time><div class="c-bubble-row"><img :src="sameId(message.sender_id, user.id) ? '/art/lin.webp' : '/art/hr.webp'" alt=""><div class="c-bubble" :class="{ 'c-shared-resume': message.content === '已授权分享在线简历' }"><ico v-if="message.content === '已授权分享在线简历'" name="file" :size="18" /> {{ message.content }}</div></div>
+            </div>
+          </div>
+          <form class="c-chat-compose" @submit.prevent="sendMessage()">
+            <div class="c-chat-shortcuts"><button type="button" @click="messageText = '你好，我对这个职位感兴趣，想了解更多。'">常用语</button><button type="button" @click="openShareResume"><ico name="file" :size="14" /> 发简历</button><button type="button" @click="messageText = '你好，请问方便安排面试吗？'">面试安排</button></div>
+            <div class="c-row"><input v-model="messageText" placeholder="输入消息…" aria-label="输入消息" maxlength="2000"><button type="button" class="c-icon-button" aria-label="分享简历" @click="openShareResume"><ico name="plus" :size="20" /></button><button type="submit" class="c-btn c-primary" :disabled="busy || !messageText.trim()"><ico name="send" :size="16" /> 发送</button></div>
+          </form>
+        </template>
+        <div v-else class="c-empty c-chat-empty"><ico name="message" :size="37" /><p>选择会话后开始沟通</p><a href="#/jobs" class="c-link">去找职位</a></div>
+      </section>
+
+      <aside class="c-chat-details">
+        <section class="c-panel">
+          <h2>沟通职位</h2><template v-if="messageSelected"><a :href="'#/job/' + messageSelected" class="c-chat-job-title">{{ chatJob?.title || activeChat?.title }}</a><strong class="c-salary">{{ chatJob?.salary }}</strong><p><ico name="pin" :size="16" /> {{ chatJob?.city }} {{ chatJob?.district }}</p><p><ico name="briefcase" :size="16" /> {{ chatJob?.experience }}</p><p><ico name="file" :size="16" /> {{ chatJob?.education }}</p><a v-if="chatJob" class="c-company-link" :href="'#/company/' + chatJob.company_id"><logo :row="chatJob" /> {{ chatJob.company }}</a></template>
+        </section>
+        <section class="c-panel"><h2>我的简历</h2><a class="c-company-link" href="#/resume"><span class="c-file-badge"><ico name="file" :size="20" /></span><span><strong>{{ user.name }} · 在线简历</strong><small>查看或更新简历</small></span></a><button v-if="messageSelected" type="button" class="c-btn c-outline" @click="openShareResume"><ico name="send" :size="17" /> 发送简历</button></section>
+      </aside>
+    </div>
+
+    <template v-if="user && page === 'profile'">
+      <section class="c-panel c-personal-home">
+        <div class="c-row"><h1>我的</h1><button type="button" aria-label="账号设置" @click="openProfile()"><ico name="settings" :size="22" /></button></div>
+        <div class="c-row c-profile-row"><img src="/art/lin.webp" alt=""><div><strong>{{ workspace.profile.name || user.name }}</strong><small>{{ workspace.profile.city || city }} · 求职者</small></div><button class="c-link" type="button" @click="openProfile()">编辑资料 <ico name="right" :size="15" /></button></div>
+        <button type="button" class="c-status-dot" @click="openProfile()"><i></i> {{ workspace.profile.status || '在职，考虑机会' }} <ico name="down" :size="14" /></button>
+        <div class="c-stats"><button v-for="[key, count, label] in [...profileStats, ['favorites', workspace.favorites.length, '收藏']]" :key="key" type="button" @click="go(key)"><strong>{{ count }}</strong><span>{{ label }}</span></button></div>
+      </section>
+      <button v-if="upcoming" type="button" class="c-panel c-next-interview" @click="openInterview(upcoming)"><span class="c-row"><strong>下一场面试</strong><span class="c-link">查看详情 <ico name="right" :size="15" /></span></span><b>{{ date(upcoming.time) }} · {{ upcoming.place }}</b><small>{{ upcoming.company }} · {{ upcoming.title }}</small></button>
+      <section class="c-panel c-personal-links">
+        <a v-for="[key, icon, label] in [['resume','file','我的简历'], ['applications','send','投递进度'], ['interviews','calendar','面试安排'], ['favorites','star','我的收藏'], ['history','clock','浏览记录'], ['reports','bell','举报记录']]" :key="key" :href="'#/' + key"><ico :name="icon" /> {{ label }} <ico name="right" :size="16" /></a>
+        <button type="button" @click="openProfile()"><ico name="lock" /> 隐私设置 <ico name="right" :size="16" /></button><button type="button" @click="openProfile()"><ico name="settings" /> 账号设置 <ico name="right" :size="16" /></button><button v-if="workspace.platform?.contact || workspace.platform?.announcement" type="button" @click="dialog = 'help'"><ico name="message" /> 帮助与反馈 <ico name="right" :size="16" /></button><button type="button" @click="dialog = 'logout'"><ico name="external" /> 退出登录 <ico name="right" :size="16" /></button>
+      </section>
+    </template>
+
+    <template v-if="user && page === 'resume'">
+      <div class="c-resume-layout">
+        <aside class="c-panel c-resume-nav">
+          <button type="button" :class="{ active: resumeTab === 'online' }" @click="resumeTab = 'online'"><ico name="file" /> 在线简历</button><button type="button" :class="{ active: resumeTab === 'files' }" @click="resumeTab = 'files'"><ico name="paperclip" /> 附件简历</button>
+          <button type="button" @click="openProfile()"><ico name="briefcase" /> 求职意向</button><button type="button" @click="openProfile()"><ico name="lock" /> 隐私设置</button>
+        </aside>
+        <article class="c-panel c-resume-doc">
+          <div v-if="resumeTab === 'online'" class="c-resume-main">
+            <div class="c-resume-header"><div><h1>{{ workspace.profile.name || user.name }}</h1><p>{{ workspace.profile.city || city }} · {{ workspace.profile.status || '在职，考虑机会' }}</p><div class="c-mobile-resume-progress"><small>简历完整度 <strong>{{ completion }}%</strong></small><progress :value="completion" max="100"></progress></div></div><img src="/art/lin.webp" alt=""></div>
+            <div v-if="aiDraft" class="c-draft-notice"><ico name="sparkles" /> 有待核对的解析草稿 <button class="c-link" type="button" @click="openEdit('full', '核对解析草稿')">继续核对</button></div>
+            <section v-for="[key, label] in resumeSections" :key="key" class="c-resume-section">
+              <div class="c-row"><h2>{{ label }}</h2><button type="button" class="c-link" :aria-label="'编辑' + label" @click="openEdit(key, label)">{{ resumeParts[key] ? '编辑' : '添加' }} <ico :name="resumeParts[key] ? 'file' : 'plus'" :size="15" /></button></div>
+              <p>{{ resumeParts[key] || '尚未填写' }}</p>
+            </section>
+            <section v-if="resumeParts.other" class="c-resume-section"><h2>其他信息</h2><p>{{ resumeParts.other }}</p></section>
+            <button class="c-btn c-outline c-full-edit" type="button" @click="openEdit('full', '编辑在线简历')">编辑全文</button>
+          </div>
+          <div v-else class="c-resume-main c-attachments">
+            <div class="c-row"><h1>附件简历</h1><button type="button" class="c-btn c-primary" @click="uploadInput.click()"><ico name="upload" :size="17" /> 上传附件</button></div>
+            <div v-if="!workspace.files.length" class="c-empty"><ico name="paperclip" :size="33" /> 尚未上传附件</div>
+            <div v-for="file in workspace.files" :key="file.id" class="c-row c-file-row"><span class="c-file-badge"><ico name="file" :size="20" /></span><span><strong>{{ file.name }}</strong><small>{{ fileSize(file.size) }}</small></span><button type="button" class="c-link" @click="downloadFile(file, true)">预览</button><button type="button" class="c-link" @click="downloadFile(file)">下载</button><button type="button" class="c-link" @click="openAi('parse', { fileId: file.id })">解析</button></div>
+          </div>
+        </article>
+        <aside class="c-resume-side">
+          <section class="c-panel"><button type="button" class="c-btn c-primary" @click="showPreview()"><ico name="eye" :size="17" /> 简历预览</button><button type="button" class="c-btn c-outline" @click="exportResume"><ico name="download" :size="17" /> 导出 PDF</button></section>
+          <section class="c-panel c-resume-progress"><div class="c-row"><strong>简历完整度</strong><b>{{ completion }}%</b></div><progress :value="completion" max="100"></progress></section>
+          <section class="c-panel"><h3>附件简历</h3><button type="button" class="c-btn c-outline" @click="uploadInput.click()"><ico name="upload" :size="17" /> 上传附件</button><button type="button" class="c-btn c-outline" @click="openAi('parse')"><ico name="sparkles" :size="17" /> AI 简历解析</button></section>
+        </aside>
+        <input ref="uploadInput" hidden type="file" accept=".pdf,.doc,.docx,.txt,.md" @change="uploadFile">
+      </div>
+    </template>
+
+    <template v-if="user && ['applications','interviews','favorites','history','reports'].includes(page)">
+      <div class="c-personal-layout">
+        <aside class="c-panel c-personal-aside">
+          <div class="c-who"><img src="/art/lin.webp" alt=""><div><strong>{{ workspace.profile.name || user.name }}</strong><small>我的求职进展</small></div></div>
+          <nav aria-label="个人导航"><a v-for="[key, icon, label] in personalLinks" :key="key" :href="'#/' + key" :class="{ active: page === key }"><ico :name="icon" :size="19" /> {{ label }} <ico name="right" :size="15" /></a></nav>
+        </aside>
+        <section class="c-panel c-personal-main">
+          <div class="c-row c-personal-heading"><h1>{{ title }}</h1><select v-if="page === 'applications'" v-model="appPeriod" aria-label="投递时间"><option value="30">最近一个月</option><option value="90">最近三个月</option><option value="">全部时间</option></select></div>
+          <template v-if="page === 'applications'">
+            <div class="c-tabs c-stage-tabs"><button type="button" :class="{ active: !appStage }" @click="appStage = ''">全部 {{ applications.length }}</button><button v-for="[stage, label] in Object.entries(stages)" :key="stage" type="button" :class="{ active: appStage === stage }" @click="appStage = stage">{{ label }}</button></div>
+            <article v-for="row in filteredApplications" :key="row.id" class="c-application">
+              <button type="button" class="c-application-toggle" :aria-expanded="expanded.includes(row.id)" @click="toggleExpand(row.id)">
+                <span class="c-application-company c-company-link"><logo :row="row" /> {{ row.company }}</span>
+                <span class="c-application-job"><span><strong>{{ row.title }}</strong><b class="c-salary">{{ row.salary }}</b></span><small>{{ row.city }}{{ row.district ? '·' + row.district : '' }} ｜ {{ row.experience }} ｜ {{ row.education }}</small></span>
+                <span class="c-application-date">{{ dateOnly(row.applied_at) }}</span><span class="c-stage" :class="'c-stage-' + row.status">{{ stages[row.status] || row.status }}</span><ico name="down" :size="16" />
+              </button>
+              <div v-if="expanded.includes(row.id)" class="c-application-content">
+                <ol class="c-timeline"><li v-for="event in (row.history || [])" :key="event.status + event.changed_at"><i></i><span><b>{{ stages[event.status] || event.status }}</b><small>{{ date(event.changed_at) }}</small></span></li></ol>
+                <div v-if="interviewFor(row.id)" class="c-interview-line c-row"><span><ico name="calendar" :size="17" /> {{ date(interviewFor(row.id).time) }}　{{ interviewFor(row.id).status === 'CANCELLED' ? '面试已取消' : interviewFor(row.id).place }}</span><button type="button" class="c-link" @click="openInterview(interviewFor(row.id))">查看面试详情 <ico name="right" :size="14" /></button></div>
+                <div class="c-row c-application-actions"><small>投递编号 {{ row.id }}<template v-if="row.resume_version"> · 简历版本 {{ row.resume_version }}</template></small><button type="button" class="c-link" @click="practice(row)"><ico name="sparkles" :size="16" /> 模拟面试</button></div>
+              </div>
+            </article>
+            <div v-if="!filteredApplications.length" class="c-empty"><ico name="send" :size="33" /><p>该筛选下暂无投递记录</p><button v-if="applications.length" class="c-link" type="button" @click="appStage = ''; appPeriod = ''">查看全部投递</button><a v-else href="#/jobs" class="c-link">去找职位</a></div>
+          </template>
+          <template v-if="page === 'interviews'">
+            <div v-for="item in workspace.interviews" :key="item.id" class="c-record c-row"><div><strong>{{ item.title }}</strong><p>{{ item.company }} · {{ date(item.time) }}</p></div><button type="button" class="c-link" @click="openInterview(item)">{{ item.status === 'CANCELLED' ? '已取消 · 查看' : '查看详情' }} <ico name="right" :size="15" /></button></div>
+            <div v-if="!workspace.interviews.length" class="c-empty"><ico name="calendar" :size="33" /> 暂无面试安排</div>
+          </template>
+          <template v-if="['favorites','history'].includes(page)">
+            <div class="c-card-grid c-personal-cards"><job-card v-for="row in listedJobs" :key="row.id" :row="row" @chat="chat" /></div>
+            <div v-if="!listedJobs.length" class="c-empty"><ico :name="page === 'favorites' ? 'star' : 'clock'" :size="33" /> 暂无公开职位记录 <a href="#/jobs" class="c-link">去找职位</a></div>
+          </template>
+          <template v-if="page === 'reports'">
+            <div v-for="item in workspace.reports" :key="item.id" class="c-record"><div class="c-row"><strong>{{ item.title }}</strong><span class="c-stage">{{ item.status === 'RESOLVED' ? '已处理' : '待处理' }}</span></div><p>{{ item.content }}</p><p v-if="item.result">处理结果　{{ item.result }}</p></div>
+            <div v-if="!workspace.reports.length" class="c-empty"><ico name="bell" :size="33" /> 暂无举报记录</div>
+          </template>
+        </section>
+      </div>
+    </template>
+  </main>
+
+  <nav v-if="['home','jobs','companies','company','messages','profile'].includes(page)" class="c-mobile-nav" aria-label="手机底部导航">
+    <a href="#/" :class="{ active: ['home','jobs'].includes(page) }"><ico name="briefcase" :size="21" /> 职位</a>
+    <a href="#/companies" :class="{ active: ['companies','company'].includes(page) }"><ico name="building" :size="21" /> 公司</a>
+    <button type="button" :class="{ active: page === 'messages' }" @click="privateNav('messages')"><ico name="message" :size="21" /> 消息 <span v-if="unread" class="c-alert">{{ unread }}</span></button>
+    <button type="button" :class="{ active: page === 'profile' }" @click="privateNav('profile')"><ico name="user" :size="21" /> 我的</button>
+  </nav>
+
+  <div v-if="dialog" class="c-overlay" @click.self="closeDialog">
+    <section class="c-dialog c-panel" :class="{ 'c-apply-dialog': ['apply','apply-preview','contact'].includes(dialog) }" role="dialog" aria-modal="true" :aria-label="{ login: '登录智聘云图', apply: '确认投递', city: '选择城市' }[dialog] || '操作详情'">
+      <button type="button" class="c-dialog-close" aria-label="关闭" @click="closeDialog"><ico name="close" :size="22" /></button>
+      <form v-if="dialog === 'login'" class="c-dialog-form" @submit.prevent="submitLogin">
+        <img class="c-login-brand" src="/art/brand.webp" alt="智聘云图"><h2>登录智聘云图</h2>
+        <label>账号<input v-model.trim="login.username" autocomplete="username" required placeholder="输入账号"></label>
+        <label>密码<input v-model="login.password" type="password" autocomplete="current-password" required placeholder="输入密码"></label>
+        <button class="c-btn c-primary" type="submit" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
+        <div class="c-demo-form"><small>本地演示账号</small><div><button v-for="[username, label] in demoAccounts" :key="username" type="button" class="c-btn c-soft" @click="fill(username)">{{ label }}</button></div></div>
+      </form>
+
+      <div v-else-if="dialog === 'city'"><h2>选择城市</h2><div class="c-choice-grid"><button v-for="value in cities" :key="value" type="button" class="c-btn" :class="value === city ? 'c-primary' : 'c-neutral'" @click="changeCity(value)">{{ value }}</button></div></div>
+
+      <form v-else-if="dialog === 'filters'" class="c-dialog-form" @submit.prevent="closeDialog(); search()"><h2>职位筛选</h2><label v-for="[key, label, choices] in filterOptions" :key="key">{{ label }}<select v-model="filters[key]"><option value="">不限</option><option v-for="choice in choices" :key="choice">{{ choice }}</option></select></label><div class="c-row"><button type="button" class="c-btn c-neutral" @click="clearFilters">重置</button><button type="submit" class="c-btn c-primary">查看符合条件的职位</button></div></form>
+
+      <form v-else-if="dialog === 'intention'" class="c-dialog-form" @submit.prevent="saveIntent"><h2>添加求职意向</h2><label>期望职位<input v-model.trim="intentEdit" maxlength="32" placeholder="例如数据分析师" required></label><button type="submit" class="c-btn c-primary" :disabled="busy || !intentEdit">保存求职意向</button></form>
+
+      <div v-else-if="dialog === 'map'">
+        <h2>{{ mapAddress ? (page === 'company' ? '公司位置' : '工作地点') : '地图找工作' }}</h2>
+        <img class="c-map-dialog-image" src="/art/map.webp" alt="地图位置示意">
+        <div v-if="mapAddress" class="c-map-jobs"><p>{{ mapAddress }}</p><a class="c-link" :href="'https://uri.amap.com/search?keyword=' + encodeURIComponent(mapAddress)" target="_blank" rel="noopener noreferrer"><ico name="external" :size="16" /> 在地图中查询地址</a></div>
+        <div v-else class="c-map-jobs">
+          <div class="c-row"><strong>{{ city }} · {{ mapJobs.length }} 个职位</strong><select v-model="mapDistrict" aria-label="地图区域"><option value="">全部区域</option><option v-for="district in mapDistricts" :key="district">{{ district }}</option></select></div>
+          <a v-for="row in mapJobs" :key="row.id" class="c-row" :href="'#/job/' + row.id"><span>{{ row.title }} <small>{{ row.address || row.district }}</small></span><b class="c-salary">{{ row.salary }}</b></a>
+          <p v-if="!mapJobs.length">该区域暂无在招职位</p>
+        </div>
+      </div>
+
+      <div v-else-if="dialog === 'apply'">
+        <h2>{{ applicationReceipt ? '投递已确认' : '确认投递' }}</h2>
+        <div class="c-company-link c-apply-company"><logo :row="applyJob" /> {{ applyJob.company }} · {{ applyJob.title }}</div>
+        <template v-if="applicationReceipt"><p>投递编号 {{ applicationReceipt.id }} · {{ stages[applicationReceipt.status] || '已投递' }}</p><button type="button" class="c-btn c-primary c-wide" @click="closeDialog(); go('applications')">查看投递进度</button></template>
+        <form v-else class="c-dialog-form" @submit.prevent="submitApplication">
+          <h3>选择简历</h3>
+          <div v-for="file in workspace.files" :key="file.id" class="c-apply-choice c-row" :class="{ active: applyFile === String(file.id) }"><label><input v-model="applyFile" type="radio" :value="String(file.id)"><span class="c-file-badge"><ico name="file" :size="17" /></span><span><strong>{{ file.name }}</strong><small>{{ fileSize(file.size) }}</small></span></label><button type="button" class="c-link" @click="downloadFile(file, true)">预览</button></div>
+          <div class="c-apply-choice c-row" :class="{ active: !applyFile }"><label><input v-model="applyFile" type="radio" value=""><span class="c-file-badge c-online-badge"><ico name="file" :size="17" /></span><span><strong>在线简历</strong><small>{{ resume.content ? '版本 ' + (resume.version || '当前') : '尚未保存' }}</small></span></label><button type="button" class="c-link" @click="showPreview(resume.content, 'apply-preview')">预览</button></div>
+          <div class="c-apply-contact"><div class="c-row"><h3>联系方式</h3><button class="c-link" type="button" @click="openProfile('contact')">修改</button></div><p>姓名　{{ workspace.profile.name || user.name }}</p><p>手机号　{{ workspace.profile.phone || '尚未填写' }}</p></div>
+          <small>确认后将本次选中的简历发送给招聘方。</small>
+          <button type="submit" class="c-btn c-primary c-wide" :disabled="busy || !applyReady">{{ busy ? '正在提交…' : '确认投递' }}</button>
+          <a v-if="!applyReady" href="#/resume" class="c-link">去填写在线简历</a>
+        </form>
+      </div>
+
+      <div v-else-if="['preview','apply-preview','file-preview'].includes(dialog)"><h2>简历预览</h2><iframe v-if="previewObject" class="c-pdf-preview" :src="previewObject" title="附件简历预览"></iframe><div v-else class="c-resume-preview">{{ previewText || '尚未填写在线简历' }}</div><button v-if="dialog === 'apply-preview'" type="button" class="c-btn c-primary" @click="dialog = 'apply'">返回确认投递</button><button v-else-if="dialog === 'preview'" type="button" class="c-btn c-outline" @click="exportResume"><ico name="download" :size="17" /> 导出 PDF</button></div>
+
+      <form v-else-if="dialog === 'edit-resume'" class="c-dialog-form" @submit.prevent="saveResume"><h2>{{ editingSection.label }}</h2><label>{{ editingSection.key === 'full' ? '简历内容' : editingSection.label }}<textarea v-model="resumeEdit" :rows="editingSection.key === 'full' ? 12 : 7" maxlength="12000"></textarea></label><button type="submit" class="c-btn c-primary" :disabled="busy">确认保存</button></form>
+
+      <form v-else-if="['profile','contact'].includes(dialog)" class="c-dialog-form" @submit.prevent="saveProfile"><h2>{{ dialog === 'contact' ? '修改联系方式' : '个人资料与隐私' }}</h2>
+        <label>姓名<input v-model.trim="profileEdit.name" maxlength="30" required></label><label>手机号<input v-model.trim="profileEdit.phone" type="tel" maxlength="24"></label>
+        <template v-if="dialog === 'profile'"><label>求职城市<select v-model="profileEdit.city"><option v-for="value in cities" :key="value">{{ value }}</option></select></label><label>求职状态<select v-model="profileEdit.status"><option>在职，考虑机会</option><option>离职，随时到岗</option><option>在校，寻找实习</option><option>暂不找工作</option></select></label><label class="c-check-label"><input v-model="profileEdit.hidePhone" type="checkbox"> 隐藏个人主页手机号</label></template>
+        <button type="submit" class="c-btn c-primary" :disabled="busy">保存</button></form>
+
+      <div v-else-if="dialog === 'notices'"><div class="c-row"><h2>系统通知</h2><button class="c-link c-notice-read" type="button" @click="markAll">全部已读</button></div><article v-for="item in workspace.notices" :key="item.id" class="c-record"><p><span v-if="!item.read" class="c-dot"></span> {{ item.content }}</p><small>{{ date(item.time) }}</small></article><p v-if="!workspace.notices.length">暂无通知</p></div>
+
+      <div v-else-if="dialog === 'share-resume'"><h2>分享在线简历</h2><p>确认后，当前会话的招聘方可查看简历版本 {{ sharedResume.version }}。</p><div class="c-resume-preview c-share-preview">{{ sharedResume.content }}</div><div class="c-dialog-actions"><button type="button" class="c-btn c-neutral" @click="closeDialog">取消</button><button type="button" class="c-btn c-primary" :disabled="busy" @click="sendMessage(true)">确认分享</button></div></div>
+
+      <form v-else-if="dialog === 'report'" class="c-dialog-form" @submit.prevent="submitReport"><h2>举报职位</h2><p>{{ applyJob.title }}</p><label>举报说明<textarea v-model.trim="reportBody" rows="5" required maxlength="1200"></textarea></label><button type="submit" class="c-btn c-primary" :disabled="busy || !reportBody">提交举报</button></form>
+
+      <div v-else-if="dialog === 'interview'"><h2>面试详情</h2><p><strong>{{ currentApplication.title }}</strong> · {{ currentApplication.company }}</p><p>{{ currentApplication.status === 'CANCELLED' ? '面试已取消' : date(currentApplication.time) }}</p><p>{{ currentApplication.place }}</p><p v-if="currentApplication.note">{{ currentApplication.note }}</p><button v-if="applications.find(row => sameId(row.id, currentApplication.application_id))" type="button" class="c-btn c-outline" @click="closeDialog(); practice(applications.find(row => sameId(row.id, currentApplication.application_id)))"><ico name="sparkles" :size="17" /> 模拟面试</button></div>
+
+      <div v-else-if="dialog === 'logout'"><h2>退出登录</h2><p>确认退出当前演示账号？</p><div class="c-dialog-actions"><button type="button" class="c-btn c-neutral" @click="closeDialog">取消</button><button type="button" class="c-btn c-primary" @click="logout">退出登录</button></div></div>
+
+      <div v-else-if="dialog === 'help'"><h2>帮助与反馈</h2><template v-if="workspace.platform.contact"><h3>平台联系方式</h3><p>{{ workspace.platform.contact }}</p></template><template v-if="workspace.platform.announcement"><h3>平台公告</h3><p>{{ workspace.platform.announcement }}</p></template></div>
+    </section>
+  </div>
+  <div v-if="notice" class="c-toast" :class="{ error }" role="status">{{ notice }}</div>
+  <ai-panel v-if="aiMode" :mode="aiMode" :job="aiJob" :resume="resume.content" :file-id="aiJob?.fileId" @close="aiMode = ''" @draft="acceptDraft"></ai-panel>
+  <article v-if="printing" class="c-print-resume"><h1>{{ workspace.profile.name || user.name }} · 简历</h1><div>{{ resume.content }}</div></article>
 </div>

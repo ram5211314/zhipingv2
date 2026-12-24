@@ -1,0 +1,30 @@
+.zh-assist {
+  width: min(560px, 94vw);
+  max-height: 84dvh;
+  background: white;
+  border: none;
+  border-radius: 16px;
+  padding: 0;
+  margin: auto;
+  color: #14233b;
+  font: 15px/1.65 "Microsoft YaHei", sans-serif;
+  box-shadow: 0 18px 68px #0d27532b;
+}
+.zh-assist::backdrop { background: #1024496b }
+.zh-assist header {
+  position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center;
+  background: white; padding: 13px 20px; font-size: 19px; border-bottom: 1px solid #e1e9f6;
+}
+.zh-assist section { padding: 18px 22px; overflow-wrap: anywhere }
+.zh-assist p { margin: 8px 0 14px; white-space: pre-wrap }
+.zh-assist textarea { width: 100%; border: 1px solid #cedae9; resize: vertical; border-radius: 7px; padding: 10px; margin: 12px 0; font: inherit; display:block }
+.zh-assist button { font: inherit; color: #1455cb; border: 1px solid #cbddff; background: #f1f6ff; padding: 6px 12px; border-radius: 6px; cursor: pointer }
+.zh-assist header button { background: transparent; border: none; font-size: 24px; line-height: 1; color: #354963 }
+.zh-assist .zh-main { background: #0954eb; color: white; display: block; margin-left: auto }
+.zh-assist button:disabled { opacity: .55 }
+.zh-assist .zh-failure { color: #b32132 }
+.zh-assist small { display: block; color: #526b91; margin-bottom: 14px }
+.zh-assist .zh-examples { display: flex; flex-wrap:wrap; gap: 8px; margin-bottom: 16px }
+.zh-assist .zh-reply { background:#e8f2ff; padding: 10px; border-radius: 7px; margin-left: 30px }
+.zh-assist .zh-evidence { border-left: 3px solid #2268ef; padding-left:12px; margin:14px 0 }
+.zh-assist .zh-evidence span { color:#185db8; font-size:13px }

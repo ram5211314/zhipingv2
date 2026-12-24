@@ -1,0 +1,141 @@
+<template v-if="adminMode">
+  <template v-if="route.page === 'dashboard'">
+    <div class="s-page-head"><h1>数据概览 <small>{{ todayLabel }}</small></h1><div class="s-inline"><select v-model.number="filters.period" aria-label="统计日期"><option :value="1">今日</option><option :value="7">近7天</option><option :value="30">近30天</option></select><button class="s-button" @click="exportDashboard"><Download :size="19"/>导出报表</button></div></div>
+    <section class="s-metrics s-panel s-admin-metrics">
+      <div v-for="item in metrics" :key="item[0]" class="s-metric"><component :is="item[2]" class="s-metric-icon" :size="33" :stroke-width="1.7"/><span>{{ item[0] }}<strong>{{ Number(item[1] || 0).toLocaleString() }}</strong></span></div>
+    </section>
+    <div class="s-admin-overview">
+      <section class="s-panel s-chart-panel">
+        <div class="s-panel-head"><h2>投递趋势</h2></div>
+        <svg class="s-main-chart" viewBox="0 0 724 246" role="img" aria-label="近段时间每日投递趋势">
+          <defs><linearGradient id="s-overview-blue" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#d3e4fe"/><stop offset="1" stop-color="#f7faff"/></linearGradient></defs>
+          <g v-for="n in [0,1,2,3]" :key="n"><text x="36" :y="213 - 166 * n / 3" text-anchor="end">{{ (chart.max * n / 3).toLocaleString() }}</text><line x1="57" x2="697" :y1="208 - 166 * n / 3" :y2="208 - 166 * n / 3" stroke="#dce3ee"/></g>
+          <line x1="57" x2="57" y1="42" y2="208" stroke="#c3cee0"/>
+          <polygon :points="chart.points[0].x + ',208 ' + chart.line + ' ' + chart.points.at(-1).x + ',208'" fill="url(#s-overview-blue)"/>
+          <polyline :points="chart.line" stroke="#074dff" stroke-width="2.6" fill="none"/>
+          <circle v-for="row in chart.points" :key="row.date" :cx="row.x" :cy="row.y" :r="filters.period > 10 ? 2.5 : 4.5" fill="white" stroke="#074dff" stroke-width="2"><title>{{ row.date }} · {{ row.count }} 份投递</title></circle>
+          <g v-for="row in chart.labels" :key="row.date"><text :x="row.x" y="232" text-anchor="middle">{{ row.date.slice(5).replace('-', '/') }}</text></g>
+          <g v-if="chart.points.length"><rect :x="chart.points.at(-1).x - 30" :y="chart.points.at(-1).y - 33" width="60" height="23" rx="5" fill="#074dff"/><text class="s-chart-label" :x="chart.points.at(-1).x" :y="chart.points.at(-1).y - 17" text-anchor="middle">{{ chart.points.at(-1).count }}</text></g>
+        </svg>
+      </section>
+      <section class="s-panel s-pending-panel">
+        <div class="s-panel-head"><h2>待办事项</h2></div>
+        <a v-for="item in pending" :key="item.label" class="s-pending-row" :href="url(item.page, 0, { tab: 'PENDING' })"><component :is="item.icon" :size="24"/><strong>{{ item.label }}</strong><span><b>{{ item.rows.length }}</b> {{ item.unit }}</span><ChevronRight :size="20"/></a>
+        <div v-if="!pending.length" class="s-empty s-compact">暂无可访问的待办事项</div>
+      </section>
+    </div>
+    <section class="s-panel s-panel-pad s-latest">
+      <div class="s-panel-head"><h2>最新待办</h2><a v-if="pendingItems.length" :href="url(pendingItems[0].group.page, 0, { tab: 'PENDING' })" class="s-text">查看待办<ChevronRight :size="17"/></a></div>
+      <table class="s-table"><thead><tr><th>待办类型</th><th>事项</th><th>提交方</th><th>提交时间</th><th>操作</th></tr></thead><tbody>
+        <tr v-for="item in pendingItems.slice(0, 5)" :key="item.group.page + item.id"><td>{{ item.group.label }}</td><td>{{ item.title || item.name }}</td><td>{{ item.company || item.candidate || '—' }}</td><td>{{ formatDate(item.created_at || item.updated_at || item.time) || '—' }}</td><td><a class="s-text" :href="url(item.group.page, item.id)">{{ item.group.page === 'reports' ? '去处理' : '去审核' }}</a></td></tr>
+        <tr v-if="!pendingItems.length"><td colspan="5" class="s-muted">暂无待处理事项</td></tr>
+      </tbody></table>
+    </section>
+  </template>
+
+  <template v-else-if="route.page === 'users' || route.page === 'organization'">
+    <div class="s-page-head"><h1>{{ pageTitle }}</h1><button v-if="route.page === 'users'" class="s-button" @click="exportUsers"><Download :size="18"/>导出列表</button></div>
+    <div :class="{ 's-master s-org': route.page === 'organization' }">
+      <aside v-if="route.page === 'organization'" class="s-panel s-org-tree">
+        <div class="s-panel-head"><h2>组织目录</h2></div>
+        <button class="s-tree-row" :class="{ current: !filters.department }" @click="filters.department = ''"><Building2 :size="18"/>智聘云图</button>
+        <button v-for="department in departments" :key="department" class="s-tree-row s-tree-child" :class="{ current: filters.department === department }" @click="filters.department = department"><UsersRound :size="17"/>{{ department }}</button>
+        <button class="s-tree-row s-tree-child" :class="{ current: filters.department === '-' }" @click="filters.department = '-'"><UsersRound :size="17"/>未分配部门</button>
+      </aside>
+      <section class="s-panel s-table-panel">
+        <div v-if="route.page === 'organization'" class="s-panel-head"><h2>{{ filters.department === '-' ? '未分配部门' : filters.department || '组织成员' }}</h2><span class="s-muted">{{ adminUsers.length }} 名成员</span></div>
+        <div v-else class="s-tabs"><button v-for="[role,label] in [['','全部用户'], ['CANDIDATE','求职者'], ['RECRUITER','招聘者'], ['ADMIN','管理员']]" :class="{ current: filters.role === role }" :key="role" @click="filters.role = role">{{ label }}</button></div>
+        <div class="s-filters"><label class="s-search"><Search :size="16"/><input v-model="filters.q" placeholder="搜索姓名、账号或部门" aria-label="搜索姓名、账号或部门"></label><select v-model="filters.role" aria-label="用户角色"><option value="">全部角色</option><option v-for="(name,key) in roleText" :key="key" :value="key">{{ name }}</option></select><select v-model="filters.stage" aria-label="用户状态"><option value="">全部状态</option><option value="ACTIVE">正常</option><option value="DISABLED">已停用</option></select><button class="s-button s-outline" @click="clear">重置</button></div>
+        <div class="s-table-wrap"><table class="s-table"><thead><tr><th>用户</th><th>角色</th><th>所属部门</th><th v-if="route.page === 'users'">注册时间</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody><tr v-for="row in pagedRows(adminUsers)" :key="row.id">
+          <td><div class="s-inline"><span class="s-avatar s-avatar-table"><img v-if="avatarFor(row.name)" :src="avatarFor(row.name)" alt=""><template v-else>{{ firstName(row.name) }}</template></span><span><strong>{{ row.name }}</strong><small>{{ row.username }}</small></span></div></td><td>{{ roleText[row.role] }}</td><td>{{ row.department || '—' }}</td><td v-if="route.page === 'users'">{{ formatDate(row.created_at) || '—' }}</td><td><span class="s-state-dot" :class="'s-' + tone(row.status)"></span>{{ statusText[row.status] }}</td>
+          <td><div class="s-row-actions"><button class="s-text" @click="openDialog('user', row)">详情</button><button v-if="route.page === 'organization'" class="s-text" @click="openDialog('member', row)">编辑权限</button><button v-else class="s-text" @click="openDialog('userState', { ...row, next: row.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' })">{{ row.status === 'ACTIVE' ? '停用' : '启用' }}</button></div></td>
+        </tr></tbody></table></div>
+        <div v-if="!adminUsers.length" class="s-empty"><UsersRound :size="31"/>未找到符合条件的用户<button class="s-text" @click="clear">清除筛选</button></div>
+        <div class="s-pagination"><span>共 {{ adminUsers.length }} 人</span><button class="s-icon-button" :disabled="tablePage <= 1" aria-label="上一页" @click="tablePage--"><ChevronLeft :size="16"/></button><b>{{ tablePage }}</b><button class="s-icon-button" :disabled="tablePage >= pageCount(adminUsers)" aria-label="下一页" @click="tablePage++"><ChevronRight :size="16"/></button></div>
+      </section>
+    </div>
+  </template>
+
+  <template v-else-if="['companies','review','reports'].includes(route.page)">
+    <div class="s-page-head"><h1>{{ pageTitle }}</h1><label class="s-search"><Search :size="16"/><input v-model="filters.q" :placeholder="({ companies:'搜索企业',review:'搜索职位或企业',reports:'搜索举报内容' })[route.page]" aria-label="搜索待办事项"></label></div>
+    <div class="s-tabs">
+      <button v-for="[key,label] in ({ companies: [['PENDING','认证待审'],['ACTIVE','已认证'],['DECLINED','已驳回'],['DISABLED','已停用']], review: [['PENDING','待审核'],['OPEN','已通过'],['DECLINED','已驳回'],['CLOSED','已关闭']], reports: [['PENDING','待处理'],['RESOLVED','已处理']] })[route.page]" :key="key" :class="{ current: filters.tab === key }" @click="pickTab(key)">{{ label }}</button>
+      <button :class="{ current: !filters.tab }" @click="pickTab('')">全部</button>
+    </div>
+    <div class="s-master s-admin-master">
+      <section class="s-panel s-master-list">
+        <div class="s-list-head"><strong>处理列表</strong><span>{{ ({ companies,review:jobRows,reports })[route.page].length }} 项</span></div>
+        <button v-for="row in ({ companies,review:jobRows,reports })[route.page]" :key="row.id" class="s-list-item" :class="{ active: selected?.id === row.id }" @click="select(row.id)"><strong>{{ row.title || row.name }}</strong><span>{{ row.company || row.industry || row.candidate || '举报单 #' + row.id }} · {{ formatDate(row.updated_at || row.created_at).slice(5) || statusText[row.status] }}</span><b v-if="row.salary" class="s-blue">{{ row.salary }}</b></button>
+        <div v-if="!selected" class="s-empty s-compact">暂无符合条件的记录<button class="s-text" @click="clear">查看全部</button></div>
+      </section>
+      <article v-if="selected && route.page === 'companies'" class="s-panel s-master-detail">
+        <div class="s-detail-head"><div class="s-inline"><h2>企业认证申请</h2><span class="s-tag" :class="'s-' + tone(selected.status)">{{ selected.status === 'ACTIVE' ? '已认证' : statusText[selected.status] }}</span></div><span class="s-muted">企业 #{{ selected.id }}</span></div>
+        <dl class="s-info-grid"><dt>企业名称</dt><dd>{{ selected.name }}</dd><dt>所属行业</dt><dd>{{ selected.industry }}</dd><dt>公司规模</dt><dd>{{ selected.size || '—' }}</dd><dt>办公地点</dt><dd>{{ selected.address || '—' }}</dd></dl>
+        <section class="s-text-block" :key="selected.id">
+          <h3>认证材料</h3>
+          <details class="s-application-sheet">
+            <summary><FileText :size="17"/> 企业登记资料 <span>展开查看</span></summary>
+            <p>{{ selected.name }} · {{ selected.industry }} · {{ selected.size }}</p>
+            <p>{{ selected.intro || '暂无企业介绍' }}</p>
+            <p>登记地址　{{ selected.address || '未填写' }}</p>
+            <p>登记时间　{{ formatDate(selected.created_at) }}</p>
+            <button type="button" class="s-text" @click="exportRegistration(selected)">下载登记表</button>
+          </details>
+        </section>
+        <section v-if="selected.reason" class="s-text-block"><h3>上次处置意见</h3><p>{{ selected.reason }}</p></section>
+        <form class="s-form s-review-form" @submit.prevent="action('companyStatus', { id: selected.id, status: selected.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE', reason: reviewNote }, '企业状态已更新。')">
+          <label>审核意见<textarea v-model.trim="reviewNote" rows="5" maxlength="500" required placeholder="请输入审核意见"></textarea></label>
+          <div class="s-buttons"><button v-if="selected.status === 'PENDING'" type="button" class="s-button s-outline" :disabled="busy" @click="reviewNote ? action('companyStatus', { id: selected.id, status: 'DECLINED', reason: reviewNote }, '企业认证已退回。') : showToast('请填写审核意见。', true)">退回申请</button><button class="s-button" :class="{ 's-danger': selected.status === 'ACTIVE' }" :disabled="busy">{{ selected.status === 'ACTIVE' ? '停用企业' : selected.status === 'DISABLED' ? '恢复企业' : '通过认证' }}</button></div>
+        </form>
+      </article>
+      <article v-else-if="selected && route.page === 'review'" class="s-panel s-master-detail">
+        <div class="s-detail-head"><div><h2>{{ selected.title }}</h2><p class="s-muted">{{ [selected.city,selected.experience,selected.education].filter(Boolean).join(' · ') }}</p></div><strong class="s-review-price">{{ selected.salary }}</strong></div>
+        <div class="s-inline s-company-line"><Building2 :size="18"/>{{ selected.company }}<span class="s-tag" :class="'s-' + tone(selected.status)">{{ statusText[selected.status] }}</span></div>
+        <section class="s-text-block"><h3>职位描述</h3><p class="s-pre">{{ selected.description }}</p><h3>任职要求</h3><p class="s-pre">{{ selected.requirements }}</p><h3>工作地点</h3><p>{{ [selected.city,selected.district,selected.address].filter(Boolean).join(' ') }}</p></section>
+        <form v-if="selected.status === 'PENDING'" class="s-form s-review-form" @submit.prevent="setReview(selected, 'OPEN', reviewNote)"><label>审核意见<textarea v-model.trim="reviewNote" rows="4" maxlength="500" required placeholder="请输入审核意见"></textarea></label><div class="s-buttons"><button type="button" class="s-button s-outline" :disabled="busy" @click="setReview(selected, 'DECLINED', reviewNote)">驳回</button><button class="s-button" :disabled="busy">通过审核</button></div></form>
+        <section v-else class="s-text-block"><h3>审核意见</h3><p class="s-note">{{ selected.review_note || '—' }}</p></section>
+      </article>
+      <article v-else-if="selected && route.page === 'reports'" class="s-panel s-master-detail">
+        <div class="s-detail-head"><h2>{{ selected.title }}</h2><span class="s-muted">举报单 #{{ selected.id }}</span></div>
+        <dl class="s-info-grid"><dt>举报人</dt><dd>{{ selected.candidate || '—' }}</dd><dt>提交时间</dt><dd>{{ formatDate(selected.created_at || selected.time) }}</dd><dt>涉及职位</dt><dd>{{ selected.job_title || '职位 #' + selected.job_id }}</dd><dt>处理状态</dt><dd>{{ statusText[selected.status] }}</dd></dl>
+        <section class="s-text-block"><h3>举报内容与证据</h3><p class="s-note s-pre">{{ selected.content }}</p></section>
+        <form v-if="selected.status === 'PENDING'" class="s-form s-review-form" @submit.prevent="action('resolve', { id: selected.id, result: (filters.action || '核实情况') + '：' + reviewNote }, '举报已处理，结果已同步。')"><h3>处理意见</h3><fieldset><legend>处理方式</legend><label class="s-checkbox" v-for="choice in ['核实情况','要求整改','关闭举报']" :key="choice"><input type="radio" :value="choice" v-model="filters.action" name="outcome">{{ choice }}</label></fieldset><label>公开处理结论<textarea v-model.trim="reviewNote" rows="5" required maxlength="950" placeholder="结论会同步给举报人"></textarea></label><div class="s-buttons"><button class="s-button" :disabled="busy">提交处理</button></div></form>
+        <section v-else class="s-text-block"><h3>处理结论</h3><p class="s-note">{{ selected.result || '—' }}</p></section>
+      </article>
+      <div v-else class="s-panel s-empty"><ClipboardCheck :size="33"/>选择一条记录查看详情</div>
+    </div>
+  </template>
+
+  <template v-else-if="route.page === 'fairs'">
+    <div class="s-page-head"><h1>招聘会管理</h1><button class="s-button" @click="openDialog('fair', { status: 'DRAFT' })"><Plus :size="19"/>新建招聘会</button></div>
+    <section class="s-panel s-table-panel"><div class="s-filters s-fair-filters"><div class="s-tabs"><button v-for="[key,label] in [['','全部活动'],['OPEN','报名中'],['DRAFT','草稿'],['CLOSED','已结束']]" :key="key" :class="{ current: filters.tab === key }" @click="pickTab(key)">{{ label }}</button></div><label class="s-search"><Search :size="16"/><input v-model="filters.q" placeholder="搜索招聘会名称或地点" aria-label="搜索招聘会"></label></div>
+      <div class="s-table-wrap"><table class="s-table"><thead><tr><th>招聘会名称</th><th>举办时间</th><th>参会企业</th><th>报名人数</th><th>状态</th><th>操作</th></tr></thead><tbody>
+      <tr v-for="(row,index) in pagedRows(fairs)" :key="row.id">
+        <td><div class="s-inline"><img class="s-fair-image" :src="['/art/office.webp','/art/lounge.webp','/art/room.webp'][index % 3]" alt=""><div><strong>{{ row.title }}</strong><small><MapPin :size="13"/>{{ row.place }}</small></div></div></td>
+        <td>{{ formatDate(row.time) }}</td><td>{{ row.company_ids?.length || 0 }} 家</td><td>{{ row.count || 0 }} 人</td><td><span class="s-state-dot" :class="'s-' + tone(row.status)"></span>{{ fairText[row.status] }}</td>
+        <td><div class="s-row-actions"><button class="s-text" @click="openDialog('fair', { ...row, time: String(row.time).slice(0,16) })">编辑</button><button class="s-text" @click="openDialog('fairList', row)">报名名单</button><button v-if="row.status !== 'CLOSED'" class="s-text" :disabled="busy" @click="action('fair', { id: row.id, status: row.status === 'DRAFT' ? 'OPEN' : 'CLOSED', time: row.time }, row.status === 'DRAFT' ? '招聘会已发布。' : '招聘会报名已结束。')">{{ row.status === 'DRAFT' ? '发布' : '结束' }}</button></div></td>
+      </tr></tbody></table></div>
+      <div v-if="!fairs.length" class="s-empty"><Calendar :size="34"/>暂无符合条件的招聘会<button class="s-text" @click="clear">查看全部</button></div>
+      <div class="s-pagination"><span>共 {{ fairs.length }} 场</span><button class="s-icon-button" :disabled="tablePage <= 1" aria-label="上一页" @click="tablePage--"><ChevronLeft :size="16"/></button><b>{{ tablePage }}</b><button class="s-icon-button" :disabled="tablePage >= pageCount(fairs)" aria-label="下一页" @click="tablePage++"><ChevronRight :size="16"/></button></div>
+    </section>
+  </template>
+
+  <template v-else-if="route.page === 'system'">
+    <div class="s-page-head"><h1>系统管理</h1><button v-if="filters.tab === 'logs' || !filters.tab" class="s-button s-outline" @click="exportLogs"><Download :size="18"/>导出日志</button></div>
+    <section class="s-panel s-table-panel">
+      <div class="s-tabs"><button :class="{ current: filters.tab === 'logs' || !filters.tab }" @click="pickTab('logs')">操作日志</button><button :class="{ current: filters.tab === 'settings' }" @click="pickTab('settings')">平台设置</button><button :class="{ current: filters.tab === 'configuration' }" @click="pickTab('configuration')">系统配置</button></div>
+      <template v-if="filters.tab === 'logs' || !filters.tab">
+        <div class="s-filters"><Calendar :size="17"/><input type="date" v-model="filters.start" aria-label="起始日期"><span>至</span><input type="date" v-model="filters.end" aria-label="结束日期"><select v-model="filters.action" aria-label="操作类型"><option value="">全部操作</option><option v-for="key in logActions" :key="key">{{ key }}</option></select><label class="s-search"><Search :size="16"/><input v-model="filters.q" placeholder="搜索操作者、记录或对象" aria-label="搜索操作日志"></label><button class="s-button s-outline" @click="clear">重置</button></div>
+        <div class="s-table-wrap"><table class="s-table"><thead><tr><th>操作时间</th><th>操作人</th><th>操作对象</th><th>操作内容</th><th>结果</th><th>详情</th></tr></thead><tbody><tr v-for="row in pagedRows(logs)" :key="row.id"><td>{{ formatDate(row.time) }}</td><td>{{ row.actor }}</td><td>{{ row.target }}</td><td>{{ row.action }}</td><td><span class="s-state-dot" :class="['成功','SUCCESS','OK'].includes(row.result) ? 's-green' : 's-gray'"></span>{{ ({ SUCCESS:'成功',OK:'成功',FAILURE:'失败' })[row.result] || row.result }}</td><td><button class="s-text" @click="openDialog('audit', row)">查看</button></td></tr></tbody></table></div>
+        <div v-if="!logs.length" class="s-empty"><FileText :size="33"/>没有符合条件的操作日志<button class="s-text" @click="clear">清除筛选</button></div>
+        <div class="s-pagination"><span>共 {{ logs.length }} 条</span><button class="s-icon-button" :disabled="tablePage <= 1" aria-label="上一页" @click="tablePage--"><ChevronLeft :size="16"/></button><b>{{ tablePage }}</b><button class="s-icon-button" :disabled="tablePage >= pageCount(logs)" aria-label="下一页" @click="tablePage++"><ChevronRight :size="16"/></button></div>
+      </template>
+      <form v-else class="s-form s-platform-form" @submit.prevent="action('settings', settingsForm, '设置已保存。')">
+        <template v-if="filters.tab === 'settings'"><label>平台名称<input v-model.trim="settingsForm.name" maxlength="100" placeholder="智聘云图"></label><label>运营联系邮箱<input type="email" v-model.trim="settingsForm.contact" maxlength="200" placeholder="请输入联系邮箱"></label><label>平台说明<textarea v-model.trim="settingsForm.announcement" rows="5" maxlength="1000" placeholder="保存平台公告文本"></textarea></label></template>
+        <template v-else><label>默认工作城市<input v-model.trim="settingsForm.defaultCity" maxlength="50" placeholder="请输入城市"></label><label>运营配置备注<textarea v-model.trim="settingsForm.configNote" rows="5" maxlength="1000" placeholder="记录平台运营配置"></textarea></label></template>
+        <div class="s-buttons"><button class="s-button" :disabled="busy">保存设置</button></div>
+      </form>
+    </section>
+  </template>
+</template>

@@ -1,0 +1,194 @@
+<template v-if="!adminMode">
+  <template v-if="route.page === 'dashboard'">
+    <div class="s-page-head"><h1>招聘工作台 <small>{{ todayLabel }}</small></h1><a class="s-button" :href="url('publish')"><Plus :size="19"/>发布职位</a></div>
+    <section class="s-metrics s-panel">
+      <button v-for="(item, index) in recruiterMetrics" :key="item[0]" class="s-metric s-clean" @click="jump(item[2], item[3], item[4])">
+        <span><span>{{ item[0] }}</span><strong>{{ item[1].toLocaleString() }}</strong></span>
+        <svg class="s-mini-chart" viewBox="0 0 132 52" role="img" :aria-label="item[0] + '当前数量'">
+          <defs><linearGradient :id="'mini-' + index" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#bed7fc"/><stop offset="1" stop-color="#f3f8ff"/></linearGradient></defs>
+          <path :d="miniSeries(item[2], item[3]).fill" :fill="'url(#mini-' + index + ')'"/>
+          <polyline :points="miniSeries(item[2], item[3]).line" fill="none" stroke="#1687ff" stroke-width="1.6"/>
+          <circle v-for="(point, i) in miniSeries(item[2], item[3]).points" :key="i" :cx="point[0]" :cy="point[1]" r="2.4" fill="white" stroke="#1687ff" stroke-width="1.4"/>
+        </svg>
+      </button>
+    </section>
+    <div class="s-recruit-overview">
+      <section class="s-panel s-overview-resumes">
+        <div class="s-panel-head"><h2>待处理简历</h2><button class="s-text" @click="jump('candidates', 'SUBMITTED')">查看全部<ChevronRight :size="17"/></button></div>
+        <div class="s-resume-row" v-for="row in newApplications.slice(0,4)" :key="row.id">
+          <span class="s-avatar"><img v-if="avatarFor(row.candidate)" :src="avatarFor(row.candidate)" alt=""><template v-else>{{ firstName(row.candidate) }}</template></span><strong>{{ row.candidate }}</strong>
+          <span>{{ row.title }}</span><span class="s-muted">{{ formatDate(row.applied_at) }}</span>
+          <a :href="url('candidates', row.id)" class="s-text">筛选简历<ChevronRight :size="16"/></a>
+        </div>
+        <div v-if="!newApplications.length" class="s-empty s-compact"><FileText :size="28"/>暂无待处理简历</div>
+      </section>
+      <section class="s-panel s-overview-calendar">
+        <div class="s-panel-head"><h2>今日面试</h2><a :href="url('calendar')" class="s-text"><Calendar :size="18"/>查看日程</a></div>
+        <ol class="s-timeline" v-if="todayInterviews.length">
+          <li v-for="(item,index) in todayInterviews" :key="item.id"><strong>{{ formatDate(item.time).slice(11) }}</strong><i :class="{ 's-now': index === 0 }"></i><div :class="{ 's-next-interview': index === 0 }"><strong>{{ item.candidate }}　{{ item.title }}</strong><span class="s-muted"><Video :size="16"/> {{ item.place }}</span><button class="s-button s-small" @click="openCalendar(item)">面试详情</button></div></li>
+        </ol>
+        <div v-else class="s-empty s-calendar-empty"><CalendarCheck2 :size="34"/>今日暂无面试安排<a :href="url('calendar')" class="s-text">打开面试日程<ChevronRight :size="16"/></a></div>
+      </section>
+      <section class="s-panel s-overview-progress">
+        <div class="s-panel-head"><h2>招聘进展</h2><select v-model.number="jobTimer" aria-label="招聘进展时间范围"><option :value="7">近7天</option><option :value="30">近30天</option><option :value="90">近90天</option></select></div>
+        <table class="s-table"><thead><tr><th>职位名称</th><th>投递</th><th>初筛通过</th><th>面试</th><th>录用</th></tr></thead>
+          <tbody><tr v-for="job in rollup.slice(0,5)" :key="job.id"><td><a class="s-table-link" :href="url('candidates', 0, { job: job.id })">{{ job.title }}</a></td><td>{{ job.total }}</td><td>{{ job.screened }}</td><td>{{ job.interview }}</td><td>{{ job.offer }}</td></tr><tr v-if="!rollup.length"><td colspan="5" class="s-muted">暂无已发布或待审核职位</td></tr></tbody>
+        </table>
+      </section>
+    </div>
+  </template>
+
+  <template v-else-if="route.page === 'approvals'">
+    <div class="s-page-head"><h1>用人审批</h1><button class="s-button" @click="openDialog('approval', { count: 1 })"><Plus :size="19"/>新建申请</button></div>
+    <div class="s-tabs">
+      <button :class="{ current: filters.tab === 'PENDING' }" @click="pickTab('PENDING')">待我处理 {{ pendingApproval.length ? '(' + pendingApproval.length + ')' : '' }}</button>
+      <button :class="{ current: filters.tab === 'APPROVED' }" @click="pickTab('APPROVED')">已审批</button>
+      <button :class="{ current: filters.tab === 'DECLINED' }" @click="pickTab('DECLINED')">已驳回</button>
+      <button :class="{ current: !filters.tab }" @click="pickTab('')">全部</button>
+    </div>
+    <div class="s-master">
+      <section class="s-panel s-master-list">
+        <div class="s-list-head"><strong>用人申请（{{ approvalList.length }}）</strong><FileCheck2 :size="17"/></div>
+        <button v-for="item in approvalList" :key="item.id" class="s-list-item" :class="{ active: selected?.id === item.id }" @click="select(item.id)"><strong>{{ item.title }}　{{ item.count }} 人</strong><span>{{ item.department }} · {{ statusText[item.status] }}</span></button>
+        <div v-if="!approvalList.length" class="s-empty s-compact">暂无该状态的用人申请</div>
+      </section>
+      <article v-if="selected" class="s-panel s-master-detail">
+        <div class="s-detail-head"><div class="s-inline"><h2>{{ selected.title }}</h2><span class="s-tag" :class="'s-' + tone(selected.status)">{{ statusText[selected.status] }}</span></div><span class="s-muted s-micro">申请编号 #{{ selected.id }}</span></div>
+        <dl class="s-info-grid"><dt>用人部门</dt><dd>{{ selected.department }}</dd><dt>需求人数</dt><dd>{{ selected.count }} 人</dd><dt>申请企业</dt><dd>{{ contact?.name || '本企业' }}</dd><dt>申请时间</dt><dd>{{ formatDate(selected.created_at) || '—' }}</dd><dt v-if="selected.reviewed_at">审批时间</dt><dd v-if="selected.reviewed_at">{{ formatDate(selected.reviewed_at) }}</dd></dl>
+        <dl class="s-details"><dt>用人理由</dt><dd class="s-pre">{{ selected.reason }}</dd></dl>
+        <section class="s-approval-flow"><h3>审批流程</h3><div class="s-steps"><div class="complete"><i>✓</i><strong>提交申请</strong><small>{{ selected.department }}</small></div><div :class="selected.status === 'PENDING' ? 'current' : 'complete'"><i>{{ selected.status === 'PENDING' ? '2' : '✓' }}</i><strong>用人审批</strong><small>{{ statusText[selected.status] }}</small></div><div :class="{ current: selected.status === 'APPROVED' }"><i>3</i><strong>职位发布</strong><small>{{ selected.status === 'APPROVED' ? '可发布' : '等待审批' }}</small></div></div></section>
+        <form v-if="selected.status === 'PENDING'" class="s-form s-review-form" @submit.prevent="action('approve', { id: selected.id, status: 'APPROVED', note: reviewNote }, '用人申请已通过。')">
+          <label>审批意见<textarea v-model.trim="reviewNote" rows="4" required maxlength="500" placeholder="请输入审批意见"></textarea></label>
+          <div class="s-buttons"><button type="button" class="s-button s-outline" :disabled="busy" @click="reviewNote ? action('approve', { id: selected.id, status: 'DECLINED', note: reviewNote }, '用人申请已驳回。') : showToast('请填写审批意见。', true)">驳回</button><button class="s-button" :disabled="busy">通过审批</button></div>
+        </form>
+        <div v-else><h3>审批意见</h3><p class="s-note">{{ selected.note || '—' }}</p><div v-if="selected.status === 'APPROVED'" class="s-buttons"><a class="s-button" :href="url('publish', 0, { approval: selected.id })"><Plus :size="17"/>发布职位</a></div></div>
+      </article>
+      <div v-else class="s-panel s-empty"><FileCheck2 :size="33"/>选择一条用人申请查看详情</div>
+    </div>
+  </template>
+
+  <template v-else-if="route.page === 'publish'">
+    <div class="s-page-head"><h1 class="s-inline"><a class="s-icon-button" :href="url('jobs')" aria-label="返回职位管理"><ArrowLeft :size="21"/></a>{{ pageTitle }}</h1><span class="s-muted">提交审核后，审核通过即可公开</span></div>
+    <div class="s-publish-grid">
+      <form class="s-panel s-panel-pad s-form s-publish-form" @submit.prevent="publish">
+        <div class="s-field-section"><h2>用人申请</h2><label><span class="s-sr-only">已批准的用人申请</span><select v-model="form.approval_id" :required="!route.id" @change="approvalChange"><option value="" :disabled="!route.id">{{ approved.length ? '请选择已批准的用人申请' : '暂无已批准的用人申请' }}</option><option v-for="item in approved" :key="item.id" :value="item.id">申请 #{{ item.id }} · {{ item.department }} · {{ item.title }} · {{ item.count }} 人</option></select></label><a v-if="!approved.length" class="s-text" :href="url('approvals')">前往用人审批<ChevronRight :size="15"/></a></div>
+        <div class="s-field-section"><h2>职位信息</h2><div class="s-form-grid s-job-grid">
+          <label v-for="[key,label] in jobFields.filter(([key]) => key !== 'approval_id')" :key="key" :class="{ 's-wide': key === 'skills' || key === 'address' }">{{ label }}
+            <select v-if="key === 'channel'" v-model="form.channel"><option>社会招聘</option><option>校园招聘</option><option>海外招聘</option></select>
+            <input v-else v-model.trim="form[key]" :required="!['district','address','category'].includes(key)" :maxlength="({ title:80,salary:30,city:30,experience:40,education:20,skills:240 })[key] || 150" :placeholder="'请输入' + label">
+          </label>
+        </div></div>
+        <div class="s-field-section"><h2>职位描述</h2><label><span class="s-sr-only">岗位职责</span><textarea v-model.trim="form.description" required maxlength="4000" rows="5" placeholder="请输入岗位职责"></textarea></label><label><span class="s-sr-only">任职要求</span><textarea v-model.trim="form.requirements" required maxlength="4000" rows="4" placeholder="请输入任职要求"></textarea></label></div>
+        <div class="s-buttons"><button type="button" class="s-button s-outline" @click="openDialog('preview')"><Eye :size="17"/>预览</button><button v-if="!route.id" type="button" class="s-button s-outline" @click="saveDraft">保存草稿</button><button class="s-button" :disabled="busy">提交审核</button></div>
+      </form>
+      <aside class="s-panel s-job-preview">
+        <div class="s-panel-head"><h2 class="s-inline"><Eye :size="20"/>求职端预览</h2></div>
+        <div class="s-detail-head"><div><h2>{{ form.title || '职位名称' }}</h2><strong class="s-salary">{{ form.salary || '薪资范围' }}</strong></div><span class="s-company-badge">{{ contact?.mark || firstName(contact?.name) }}</span></div>
+        <p class="s-muted">{{ [form.city, form.experience, form.education].filter(Boolean).join(' · ') || '城市 · 工作经验 · 学历要求' }}</p>
+        <div class="s-tag-line"><span class="s-tag s-blue" v-for="skill in form.skills.split(/[,，]/).filter(Boolean)" :key="skill">{{ skill }}</span></div>
+        <section class="s-text-block"><h3>职位描述</h3><p class="s-pre">{{ form.description || '填写岗位职责后，内容会显示在这里。' }}</p><h3>任职要求</h3><p class="s-pre">{{ form.requirements || '填写经验、技能与任职要求。' }}</p><h3>工作地点</h3><p>{{ [form.city, form.district, form.address].filter(Boolean).join(' ') || '—' }}</p></section>
+      </aside>
+    </div>
+  </template>
+
+  <template v-else-if="route.page === 'jobs'">
+    <div class="s-page-head"><h1>职位管理</h1><a class="s-button" :href="url('publish')"><Plus :size="19"/>发布职位</a></div>
+    <section class="s-panel s-table-panel">
+      <div class="s-tabs"><button v-for="[status,label] in [['','全部职位'],['OPEN','招聘中'],['PENDING','待审核'],['DECLINED','已驳回'],['CLOSED','已关闭']]" :key="status" :class="{ current: filters.tab === status }" @click="pickTab(status)">{{ label }} <span>{{ status ? jobCount(status) : jobs.length }}</span></button></div>
+      <div class="s-filters"><label class="s-search"><Search :size="16"/><input v-model="filters.q" placeholder="搜索职位名称或关键词" aria-label="搜索职位"></label><select v-model="filters.job" aria-label="工作城市"><option value="">全部城市</option><option v-for="city in jobOptions" :key="city">{{ city }}</option></select><button class="s-button s-outline" @click="clear">重置</button></div>
+      <div class="s-table-wrap"><table class="s-table">
+        <thead><tr><th>职位名称</th><th>状态</th><th>招聘进度</th><th>候选人</th><th>最近更新</th><th>操作</th></tr></thead>
+        <tbody><tr v-for="job in pagedRows(jobRows)" :key="job.id">
+          <td><strong>{{ job.title }}</strong><small>{{ [job.city, job.experience, job.salary].filter(Boolean).join(' · ') }}</small><small v-if="job.review_note && job.status === 'DECLINED'" class="s-red">驳回原因：{{ job.review_note }}</small></td>
+          <td><span class="s-state-dot" :class="'s-' + tone(job.status)"></span>{{ statusText[job.status] || job.status }}</td>
+          <td><div class="s-progress"><progress :value="applications.filter(row => row.job_id === job.id && row.status === 'OFFER').length" :max="approved.find(row => row.id === job.approval_id)?.count || 1"></progress><small>{{ applications.filter(row => row.job_id === job.id && row.status === 'OFFER').length }}/{{ approved.find(row => row.id === job.approval_id)?.count || 1 }}</small></div></td>
+          <td><a class="s-text s-strong" :href="url('candidates', 0, { job: job.id })">{{ job.applicant_count ?? applications.filter(row => row.job_id === job.id).length }}</a></td>
+          <td>{{ formatDate(job.updated_at || job.created_at) || '—' }}</td>
+          <td><div class="s-row-actions"><a :href="url('publish', job.id)" class="s-text">编辑职位</a><button v-if="job.status === 'OPEN' || job.status === 'PENDING'" class="s-text" @click="openDialog('closeJob', job)">关闭</button><button v-else class="s-text" :disabled="busy" @click="action('jobStatus', { id: job.id, status: 'PENDING' }, '职位已重新提交审核。')">重新提交</button></div></td>
+        </tr></tbody>
+      </table></div>
+      <div v-if="!jobRows.length" class="s-empty"><BriefcaseBusiness :size="34"/>没有符合条件的职位<button class="s-text" @click="clear">清除筛选</button></div>
+      <div class="s-pagination"><span>共 {{ jobRows.length }} 条</span><button class="s-icon-button" :disabled="tablePage <= 1" aria-label="上一页" @click="tablePage--"><ChevronLeft :size="16"/></button><b>{{ tablePage }}</b><button class="s-icon-button" :disabled="tablePage >= pageCount(jobRows)" aria-label="下一页" @click="tablePage++"><ChevronRight :size="16"/></button></div>
+    </section>
+  </template>
+
+  <template v-else-if="route.page === 'candidates'">
+    <div class="s-page-head"><h1>候选人 <small v-if="filters.start">{{ filters.start }} 起投递</small></h1><div class="s-inline"><label class="s-search"><Search :size="16"/><input v-model="filters.q" placeholder="搜索候选人" aria-label="搜索候选人"></label><select v-model="filters.job" aria-label="筛选职位"><option value="">全部职位</option><option v-for="job in jobs" :key="job.id" :value="job.id">{{ job.title }}</option></select><button class="s-button s-outline" @click="clear"><Funnel :size="16"/>重置</button></div></div>
+    <div class="s-tabs"><button :class="{ current: !filters.tab }" @click="pickTab('')">全部 {{ applications.length }}</button><button v-for="stage in stages" :key="stage" :class="{ current: filters.tab === stage }" @click="pickTab(stage)">{{ statusText[stage] }} {{ candidateCount(stage) }}</button></div>
+    <div class="s-master s-candidate-master">
+      <section class="s-panel s-master-list"><div class="s-list-head"><strong>候选人列表</strong><span>{{ candidateRows.length }} 人</span></div>
+        <button v-for="row in candidateRows" :key="row.id" class="s-list-item s-person-item" :class="{ active: selected?.id === row.id }" @click="select(row.id)">
+          <span class="s-avatar"><img v-if="avatarFor(row.candidate)" :src="avatarFor(row.candidate)" alt=""><template v-else>{{ firstName(row.candidate) }}</template></span><span class="s-person-info"><strong>{{ row.candidate }}</strong><small>{{ row.title }}</small><small>{{ statusText[row.status] }}</small></span><time>{{ formatDate(row.applied_at).slice(5) }}</time>
+        </button>
+        <div v-if="!candidateRows.length" class="s-empty s-compact">暂无符合条件的候选人<button class="s-text" @click="clear">清除筛选</button></div>
+      </section>
+      <article v-if="selected" class="s-panel s-master-detail">
+        <div class="s-detail-head"><div class="s-inline"><span class="s-avatar s-avatar-xl"><img v-if="avatarFor(selected.candidate)" :src="avatarFor(selected.candidate)" alt=""><template v-else>{{ firstName(selected.candidate) }}</template></span><div><h2>{{ selected.candidate }}</h2><p class="s-muted">{{ selected.title }} · {{ statusText[selected.status] }}</p></div></div><div class="s-inline"><a v-if="selected.candidate_id" :href="url('messages', selected.job_id, { candidate: selected.candidate_id })" class="s-text"><MessageSquareMore :size="17"/>发送消息</a><button v-if="selected.file_id" class="s-text" @click="downloadApplication(selected)"><Download :size="17"/>下载简历</button></div></div>
+        <dl class="s-info-grid"><dt>投递职位</dt><dd>{{ selected.title }}</dd><dt>投递时间</dt><dd>{{ formatDate(selected.applied_at) }}</dd></dl>
+        <div class="s-tabs"><button :class="{ current: profileTab === 'resume' }" @click="profileTab = 'resume'">简历快照</button><button :class="{ current: profileTab === 'notes' }" @click="profileTab = 'notes'">筛选记录</button><button :class="{ current: profileTab === 'interviews' }" @click="profileTab = 'interviews'">面试记录</button></div>
+        <section v-if="profileTab === 'resume'" class="s-text-block s-resume-sheet"><h3>投递简历 <small v-if="selected.resume_version">· 版本 {{ selected.resume_version }}</small></h3><div v-for="(part,index) in resumeParts(selected.resume_snapshot)" :key="index"><h3 v-if="part.title">{{ part.title }}</h3><p class="s-pre">{{ part.content }}</p></div><p v-if="!resumeParts(selected.resume_snapshot).length">未提供在线简历文本</p><button v-if="selected.file_id" class="s-button s-outline" @click="downloadApplication(selected)"><FileText :size="16"/>{{ selected.file_name || '下载投递附件' }}</button></section>
+        <form v-if="profileTab === 'notes'" class="s-form" @submit.prevent="action('note', { application_id: selected.id, content: privateNote }, '筛选备注已保存。')"><label>企业私有备注<textarea v-model="privateNote" rows="7" maxlength="2000" placeholder="记录筛选结论或需要进一步确认的问题"></textarea></label><div class="s-buttons"><button class="s-button" :disabled="busy">保存备注</button></div></form>
+        <section v-if="profileTab === 'interviews'" class="s-text-block"><button v-for="item in (data.interviews || []).filter(row => row.application_id === selected.id)" :key="item.id" class="s-list-item" @click="openCalendar(item)"><strong>{{ formatDate(item.time) }} · {{ item.place }}</strong><span>{{ statusText[item.status] }}</span></button><p v-if="!(data.interviews || []).some(row => row.application_id === selected.id)" class="s-muted">暂无面试记录</p></section>
+        <div v-if="!['OFFER','REJECTED'].includes(selected.status)" class="s-buttons s-border-top">
+          <button class="s-button s-outline" :disabled="busy" @click="openDialog('rejectCandidate')">不合适</button>
+          <button v-if="selected.status === 'SUBMITTED'" class="s-button" :disabled="busy" @click="changeApplication('VIEWED')"><ClipboardCheck :size="17"/>标为已查看</button>
+          <button v-if="interviewFor(selected)" class="s-button" @click="openCalendar(interviewFor(selected))"><CalendarCheck2 :size="17"/>查看面试</button><button v-else class="s-button" @click="openDialog('interview', selected)"><CalendarCheck2 :size="17"/>安排面试</button>
+          <button v-if="selected.status === 'INTERVIEW'" class="s-button s-outline" @click="openDialog('hireCandidate')">确认录用</button>
+        </div>
+      </article>
+      <div v-else class="s-panel s-empty"><UserRound :size="34"/>选择一位候选人查看投递资料</div>
+    </div>
+  </template>
+
+  <template v-else-if="route.page === 'messages'">
+    <div class="s-chat-grid">
+      <section class="s-panel s-chat-list">
+        <h1>消息沟通</h1>
+        <label class="s-search"><Search :size="16"/><input v-model="filters.q" placeholder="搜索联系人" aria-label="搜索联系人"></label>
+        <div class="s-tabs"><button :class="{ current: !filters.tab }" @click="pickTab('')">全部</button><button :class="{ current: filters.tab }" @click="pickTab('unread')">未读 {{ unread }}</button></div>
+        <button v-for="row in conversationRows" :key="row.job_id + ':' + row.candidate_id" class="s-list-item s-person-item" :class="{ active: selectedChat?.job_id === row.job_id && selectedChat?.candidate_id === row.candidate_id }" @click="chooseChat(row)">
+          <span class="s-avatar"><img v-if="avatarFor(row.candidate)" :src="avatarFor(row.candidate)" alt=""><template v-else>{{ firstName(row.candidate) }}</template></span>
+          <span class="s-person-info"><strong>{{ row.candidate }}</strong><small>{{ row.content }}</small></span><time>{{ formatDate(row.time).slice(5) }}<b class="s-state-dot s-blue" v-if="row.unread"></b></time>
+        </button>
+        <div v-if="!conversationRows.length" class="s-empty s-compact">暂无消息会话</div>
+      </section>
+      <section class="s-panel s-chat-center">
+        <template v-if="selectedChat">
+          <div class="s-chat-person"><span class="s-avatar"><img v-if="avatarFor(selectedChat.candidate)" :src="avatarFor(selectedChat.candidate)" alt=""><template v-else>{{ firstName(selectedChat.candidate) }}</template></span><div><h3>{{ selectedChat.candidate }}</h3><small>{{ selectedChat.title }}</small></div><button v-if="selectedChat.unread" class="s-text s-push" @click="chooseChat(selectedChat)">标为已读</button></div>
+          <div ref="chatHistory" class="s-chat-history">
+            <div v-for="row in selectedChat.rows" :key="row.id" :class="['s-chat-line', { mine: row.sender_id === user.id }]">
+              <time>{{ formatDate(row.time) }}</time><div><span class="s-avatar s-chat-avatar"><img v-if="row.sender_id === user.id && userAvatar" :src="userAvatar" alt=""><img v-else-if="avatarFor(row.sender)" :src="avatarFor(row.sender)" alt=""><template v-else>{{ firstName(row.sender) }}</template></span><p>{{ row.content }}</p></div>
+            </div>
+            <div v-if="!selectedChat.rows.length" class="s-empty s-compact">发送一条消息，开启沟通</div>
+          </div>
+          <form class="s-chat-compose" @submit.prevent="send">
+            <div class="s-quick-replies"><button type="button" class="s-text" @click="compose = '您好，感谢您关注我们的职位。'"><MessageSquareMore :size="16"/>快捷语</button><button v-if="chatApplicant" type="button" class="s-text" @click="compose = '您好，请问近期方便参加面试吗？'"><Calendar :size="16"/>面试邀约</button></div>
+            <div class="s-compose-row"><input v-model="compose" required maxlength="2000" placeholder="输入消息…" aria-label="输入消息"><button class="s-button" :disabled="busy || !compose.trim()">发送</button></div>
+          </form>
+        </template>
+        <div v-else class="s-empty"><MessageSquareMore :size="34"/>选择一条会话开始沟通</div>
+      </section>
+      <aside class="s-panel s-chat-profile">
+        <div class="s-panel-head"><h2>候选人资料</h2></div>
+        <div v-if="selectedChat" class="s-chat-person"><span class="s-avatar"><img v-if="avatarFor(selectedChat.candidate)" :src="avatarFor(selectedChat.candidate)" alt=""><template v-else>{{ firstName(selectedChat.candidate) }}</template></span><div><h3>{{ selectedChat.candidate }}</h3><small>{{ selectedChat.title }}</small></div></div>
+        <div v-if="chatApplicant" class="s-chat-aside-actions"><a class="s-button s-outline" :href="url('candidates', chatApplicant.id)"><FileText :size="16"/>查看投递</a><button v-if="interviewFor(chatApplicant)" class="s-button" @click="openCalendar(interviewFor(chatApplicant))"><CalendarCheck2 :size="16"/>查看面试</button><button v-else-if="!['OFFER','REJECTED'].includes(chatApplicant.status)" class="s-button" @click="openDialog('interview', chatApplicant)"><CalendarCheck2 :size="16"/>安排面试</button></div>
+        <button v-if="selectedChat?.shared_resume" class="s-button s-outline" @click="openDialog('sharedResume', selectedChat)"><FileText :size="16"/>查看已分享简历</button><p v-if="!chatApplicant && !selectedChat?.shared_resume" class="s-note">候选人投递或授权后可查看简历。</p>
+      </aside>
+    </div>
+  </template>
+
+  <template v-else-if="route.page === 'calendar'">
+    <div class="s-page-head"><h1>面试日程</h1><button class="s-button" @click="openDialog('interview')"><Plus :size="19"/>安排面试</button></div>
+    <section class="s-panel s-calendar">
+      <div class="s-calendar-head"><div class="s-inline"><h2>{{ week.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long' }) }}</h2><button class="s-icon-button" aria-label="上一周" @click="week = shiftDay(week, -7)"><ChevronLeft :size="18"/></button><button class="s-button s-outline s-small" @click="week = shiftDay(new Date(), -((new Date().getDay() + 6) % 7))">今天</button><button class="s-icon-button" aria-label="下一周" @click="week = shiftDay(week, 7)"><ChevronRight :size="18"/></button></div>
+      <div class="s-inline"><select v-model="filters.job" aria-label="筛选日程职位"><option value="">全部职位</option><option v-for="job in jobs" :key="job.id" :value="job.id">{{ job.title }}</option></select><select v-model="filters.stage" aria-label="筛选面试状态"><option value="">全部状态</option><option value="SCHEDULED">已安排</option><option value="CANCELLED">已取消</option></select></div></div>
+      <div class="s-calendar-grid s-calendar-week"><span>时间</span><div v-for="day in weekDays" :key="localDate(day)">{{ day.toLocaleDateString('zh-CN', { weekday: 'short' }) }} <b :class="{ today: localDate(day) === today }">{{ day.getDate() }}</b></div></div>
+      <div v-for="hour in calendarHours" :key="hour" class="s-calendar-grid s-calendar-hour">
+        <time>{{ String(hour).padStart(2, '0') }}:00</time><div v-for="day in weekDays" :key="localDate(day)" :class="{ 's-week-today': localDate(day) === today }">
+          <button v-for="item in calendarItems(day,hour)" :key="item.id" class="s-calendar-event" :class="{ cancelled: item.status === 'CANCELLED' }" @click="openCalendar(item)"><strong>{{ formatDate(item.time).slice(11) }} {{ item.candidate }}</strong><small>{{ item.title }}</small></button>
+        </div>
+      </div>
+      <div v-if="(data.interviews || []).some(item => String(item.time).slice(0,10) >= localDate(weekDays[0]) && String(item.time).slice(0,10) <= localDate(weekDays[6]) && !calendarHours.includes(Number(String(item.time).slice(11,13))))" class="s-off-hours"><h3>其他时段</h3><button v-for="item in (data.interviews || []).filter(item => String(item.time).slice(0,10) >= localDate(weekDays[0]) && String(item.time).slice(0,10) <= localDate(weekDays[6]) && !calendarHours.includes(Number(String(item.time).slice(11,13))))" :key="item.id" class="s-text" @click="openCalendar(item)">{{ formatDate(item.time) }} · {{ item.candidate }} · {{ item.title }}</button></div>
+    </section>
+  </template>
+</template>
