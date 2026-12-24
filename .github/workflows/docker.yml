@@ -1,0 +1,51 @@
+name: Docker package
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - compose*.yaml
+      - deploy/**
+      - server/**
+      - gateway/**
+      - web/**
+      - ai/**
+      - tests/docker-smoke.py
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build Linux images, start MySQL and check readiness
+        run: bash deploy/start.sh
+      - name: Check UI, accounts, Java to Python requests and persistent MySQL data
+        run: |
+          python3 tests/docker-smoke.py write
+          docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
+          docker compose down
+          docker compose up -d --no-build --pull never --wait --wait-timeout 240
+          python3 tests/docker-smoke.py verify
+      - name: Collect diagnostics
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail=75 gateway server ai
+      - name: Save four images and installation scripts
+        run: bash deploy/export.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: zhipingv2-linux-amd64
+          path: release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Stop the test stack
+        if: always()
+        run: docker compose down
