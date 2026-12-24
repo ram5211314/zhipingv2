@@ -1,0 +1,41 @@
+FROM node:22-bookworm-slim AS ui
+WORKDIR /src/web
+COPY web/package*.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
+FROM maven:3.9-eclipse-temurin-21 AS server-build
+WORKDIR /src/server
+COPY server/ ./
+RUN mvn -B -ntp -DskipTests package
+
+FROM maven:3.9-eclipse-temurin-21 AS gateway-build
+WORKDIR /src/gateway
+COPY gateway/ ./
+COPY --from=ui /src/web/dist/ /src/web/dist/
+RUN mvn -B -ntp -DskipTests package
+
+FROM eclipse-temurin:21-jre-jammy AS java-base
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+USER 10001:10001
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+
+FROM java-base AS server
+COPY --from=server-build /src/server/target/zhiping-*.jar /app/app.jar
+EXPOSE 8080
+
+FROM java-base AS gateway
+COPY --from=gateway-build /src/gateway/target/gateway-*.jar /app/app.jar
+EXPOSE 8090
+
+FROM python:3.12-slim-bookworm AS ai
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY ai/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt && python -c "import docx, fastapi, openai, pypdf, uvicorn"
+COPY ai/service.py .
+USER 10001:10001
+EXPOSE 8091
+CMD ["python", "-m", "uvicorn", "service:app", "--host", "0.0.0.0", "--port", "8091", "--no-access-log"]

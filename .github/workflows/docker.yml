@@ -28,6 +28,7 @@ jobs:
       - name: Check UI, accounts, Java to Python requests and persistent MySQL data
         run: |
           python3 tests/docker-smoke.py write
+          bash deploy/backup.sh
           docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
           docker compose down
           docker compose up -d --no-build --pull never --wait --wait-timeout 240

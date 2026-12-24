@@ -11,6 +11,8 @@ target/
 __pycache__/
 .venv/
 runtime/
+release/
+backups/
 *.mv.db
 *.trace.db
 *.pem

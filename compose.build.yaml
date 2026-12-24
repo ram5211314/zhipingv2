@@ -1,0 +1,7 @@
+services:
+  ai:
+    build: {context: ., target: ai}
+  server:
+    build: {context: ., target: server}
+  gateway:
+    build: {context: ., target: gateway}

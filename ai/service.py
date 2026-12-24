@@ -14,6 +14,11 @@ from pydantic import BaseModel, Field
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 
+@app.get("/health")
+def health():
+    return {"ready": True}
+
+
 class Input(BaseModel):
     mode: Literal["parse", "match", "chat", "interview"]
     question: str = Field("", max_length=1500)

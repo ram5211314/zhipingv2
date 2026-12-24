@@ -1,0 +1,74 @@
+# 智聘云图 · Linux 单机部署
+
+本包供个人演示和受控试用。四端共用一个地址。内置演示账号可进入管理端，请只使用虚构数据，并保持私有访问。默认不开启在线大模型，Python 容器只在内部网络中运行。
+
+## 服务器选择
+
+| 用途 | vCPU | 内存 | SSD | 建议公网带宽 |
+| --- | ---: | ---: | ---: | ---: |
+| 个人演示，优先导入已构建镜像 | 2 | 4 GB | 50 GB | 3–5 Mbps |
+| 多人试用或经常从源码构建 | 4 | 8 GB | 80 GB | 5–10 Mbps |
+
+这些数字是预估，未做并发容量测试。四个容器的内存上限合计 2944 MiB，另需给 Linux、Docker 与文件缓存留空间。镜像构建也会占用内存。无需 GPU。数据库保存简历附件，磁盘预算应计入附件增长和异机备份。
+
+建议选择 x86_64 的 Ubuntu Server 24.04 LTS。安装 [Docker Engine 和 Compose 插件](https://docs.docker.com/engine/install/ubuntu/)，建议 Engine 28 以上及近期 Compose。运行下列命令确认当前用户可以访问 Docker。
+
+```bash
+docker version
+docker compose version
+uname -m
+```
+
+## 首次安装
+
+将包上传至服务器并完整解压，进入能看到 compose.yaml 的目录。离线包包含 images.tar.gz 和校验文件。源码包需要服务器能访问 Docker Hub、Ubuntu 软件源、Maven Central、npm 和 PyPI。使用同一条启动命令，脚本会自动选择方式。
+
+```bash
+bash deploy/start.sh
+docker compose ps
+curl -fsS http://127.0.0.1:8090/ | head
+```
+
+启动脚本会首次生成 .env，包含两组随机数据库密码。请保密、备份，不要上传仓库。端口冲突时只修改 .env 中的 WEB_PORT，再执行 docker compose up -d --no-build --pull never --wait。已有数据库卷不会因修改 .env 自动改密码。保留同一项目名 zhipingv2 和同一份 .env。
+
+## 从个人电脑访问
+
+在自己电脑的终端运行下方命令，替换用户名和服务器地址。保持窗口打开，在浏览器访问 [本地转发入口](http://127.0.0.1:18090/)。如果改过 WEB_PORT，请把命令中最后一个端口也改掉。
+
+```bash
+ssh -N -L 127.0.0.1:18090:127.0.0.1:8090 用户名@服务器地址
+```
+
+云防火墙仅放行自己来源地址需要的 SSH 端口。无需向公网开放 8090、8080、8091 或 3306。网关采用 [Docker 的回环端口绑定](https://docs.docker.com/engine/network/port-publishing/)。多人试用可各自使用授权 SSH 访问或私有 VPN。公开上线前应先取消演示快捷登录、更换所有演示账号、设置独立权限、配置域名和 HTTPS、登录限流及备份恢复演练。
+
+在登录页选择应聘者 candidate、招聘人员 qinghe.hr 或 xinghe.hr、平台管理 admin。演示密码均为 demo-zhire。窄屏使用应聘 H5。
+
+## 运行和备份
+
+- gateway 提供四端静态资源与 API 路由，仅映射 127.0.0.1:8090。
+- server 通过内部网络访问 MySQL 8.4 和 ai。数据库保存在命名卷 zhipingv2_db-data。
+- ai 使用本地规则解析、匹配、问答和模拟面试。无需外部密钥。
+- db、server、gateway 和 ai 均有健康检查及日志轮转。首次启动可能需要几分钟。
+
+```bash
+docker compose ps
+docker compose logs --tail=80 gateway server ai
+docker stats --no-stream
+bash deploy/backup.sh
+```
+
+备份脚本在 backups 下生成带时间戳的压缩 SQL 文件，包含附件和账号数据，应加密保存到另一台机器。更新前先备份并保留 .env，再用新版文件覆盖程序文件，重新运行 bash deploy/start.sh。重启现有容器可用 docker compose restart。停止并保留数据可用 docker compose down，切勿附加 -v。已有镜像再次启动可运行 docker compose up -d --no-build --pull never --wait。
+
+恢复时请在独立的空白测试服务器上准备同版本部署包和 .env，先导入镜像，只启动 db。将下方文件名改成实际备份名，确认目标是空库再导入。
+
+```bash
+docker load -i images.tar.gz
+docker compose up -d --wait db
+set -o pipefail
+gzip -dc backups/备份文件.sql.gz | docker compose exec -T db sh -ec 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u zhiping zhiping'
+docker compose up -d --no-build --pull never --wait
+```
+
+## 自行构建离线包
+
+在 Linux x86_64 上使用源码包运行 bash deploy/start.sh，验证页面后执行 bash deploy/export.sh。release 目录仅包含四个镜像、启动和备份脚本、Compose 配置及这份说明。导出镜像不会带走数据库和 .env。GitHub Actions 也会在构建成功并通过重建验证后提供相同结构的压缩包。

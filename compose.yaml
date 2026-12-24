@@ -1,0 +1,101 @@
+name: zhipingv2
+
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-check: &check
+  interval: 10s
+  timeout: 5s
+  start_period: 40s
+  retries: 12
+
+services:
+  db:
+    <<: *runtime
+    image: mysql:8.4
+    command: ["--innodb-buffer-pool-size=192M", "--max-connections=60", "--max-allowed-packet=64M", "--binlog-expire-logs-seconds=259200"]
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_DATABASE: zhiping
+      MYSQL_USER: zhiping
+      MYSQL_PASSWORD: "${DB_PASSWORD:?Run bash deploy/start.sh first}"
+      MYSQL_ROOT_PASSWORD: "${DB_ROOT_PASSWORD:?Run bash deploy/start.sh first}"
+    volumes:
+      - db-data:/var/lib/mysql
+    networks: [database]
+    mem_limit: 1024m
+    healthcheck:
+      <<: *check
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=tcp -h 127.0.0.1 -u zhiping zhiping -e 'SELECT 1' >/dev/null"]
+
+  ai:
+    <<: *runtime
+    image: zhipingv2/ai:local
+    environment:
+      TZ: Asia/Shanghai
+      ZHIPING_DEEPSEEK: "0"
+    networks: [assistant]
+    mem_limit: 512m
+    healthcheck:
+      <<: *check
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health',timeout=3).read()"]
+
+  server:
+    <<: *runtime
+    image: zhipingv2/server:local
+    environment:
+      TZ: Asia/Shanghai
+      JAVA_TOOL_OPTIONS: "-Xms96m -Xmx384m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai"
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "8080"
+      SPRING_PROFILES_ACTIVE: mysql
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "8"
+      ZHIPING_MYSQL_USER: zhiping
+      ZHIPING_MYSQL_PASSWORD: "${DB_PASSWORD:?Run bash deploy/start.sh first}"
+      ZHIPING_MYSQL_URL: "jdbc:mysql://db:3306/zhiping?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai&sslMode=REQUIRED"
+      ZHIPING_AI_URL: http://ai:8091
+    depends_on:
+      db:
+        condition: service_healthy
+      ai:
+        condition: service_started
+    networks: [api, database, assistant]
+    mem_limit: 832m
+    healthcheck:
+      <<: *check
+      test: ["CMD-SHELL", "curl -fsS -H 'X-Zhiping-Request: web' http://127.0.0.1:8080/api/workspace | grep -q 'companies'"]
+
+  gateway:
+    <<: *runtime
+    image: zhipingv2/gateway:local
+    environment:
+      TZ: Asia/Shanghai
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx256m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai"
+      SERVER_ADDRESS: 0.0.0.0
+      ZHIPING_SERVER_URL: http://server:8080
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8090}:8090"
+    depends_on:
+      server:
+        condition: service_healthy
+    networks: [edge, api]
+    mem_limit: 576m
+    healthcheck:
+      <<: *check
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8090/ >/dev/null && curl -fsS -H 'X-Zhiping-Request: web' http://127.0.0.1:8090/api/jobs >/dev/null"]
+
+networks:
+  edge: {}
+  api:
+    internal: true
+  assistant:
+    internal: true
+  database:
+    internal: true
+volumes:
+  db-data: {}

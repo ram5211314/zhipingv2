@@ -30,7 +30,7 @@ public class Gateway {
                 .route("recruitment", route -> route.path("/api/**")
                         .filters(filters -> filters.removeRequestHeader("X-User-Id")
                                 .removeRequestHeader("X-Company-Id").removeRequestHeader("X-Zhiping-Service"))
-                        .uri("http://127.0.0.1:8080"))
+                        .uri(System.getenv().getOrDefault("ZHIPING_SERVER_URL", "http://127.0.0.1:8080")))
                 .build();
     }
 

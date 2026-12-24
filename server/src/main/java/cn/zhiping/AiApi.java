@@ -28,7 +28,7 @@ class AiApi {
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
         var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofSeconds(25));
-        client = RestClient.builder().baseUrl("http://127.0.0.1:8091")
+        client = RestClient.builder().baseUrl(System.getenv().getOrDefault("ZHIPING_AI_URL", "http://127.0.0.1:8091"))
                 .requestFactory(factory).defaultHeader("X-Zhiping-Service", "recruitment").build();
     }
 
