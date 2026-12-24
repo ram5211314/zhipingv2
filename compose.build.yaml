@@ -1,4 +1,6 @@
 services:
+  analytics:
+    build: {context: ., target: analytics}
   ai:
     build: {context: ., target: ai}
   server:

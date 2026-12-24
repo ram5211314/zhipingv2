@@ -16,7 +16,21 @@
 
 请先安装 Docker Engine 和 Compose 插件。在项目根目录执行 `bash deploy/start.sh`。首次启动自动生成数据库密码，默认仅供本机或 SSH 转发访问。详见[服务器规格、离线安装、访问和备份](docs/docker.md)。
 
-## 在 Windows 上运行
+## Windows 三种运行方式
+
+三种模式共用网页端口 8090，任选一种启动。数据目录相互独立，切换模式后不会自动搬迁数据库。使用虚构数据，退出时按 Ctrl+C，等待窗口提示停止。首次启动可能需要约一分钟。
+
+| 双击入口 | 所需本机程序 | 功能 |
+| --- | --- | --- |
+| start.cmd | Java 21、Python 3.12 及依赖 | H2 轻量演示、进程内会话和统计 |
+| start-plus.cmd | 再安装 redis-server.exe 和 mongod.exe | H2、Redis 会话及登录限流、MongoDB 解析草稿 |
+| start-full.cmd | 再安装 MySQL Server 8.0 及客户端 | 七个服务，独立 MySQL 和只读统计服务 |
+
+增强启动器使用 Redis 16379、MongoDB 27027。七服务版另用 MySQL 13336 和统计服务 8092。各程序只监听本机。原有 6379、27017、3306 实例不会被复用。增强版数据、凭据和日志在 .local/plus 下，请勿上传。若程序不在默认目录，请分别设置 ZHIPING_REDIS_EXE、ZHIPING_MONGOD_EXE、ZHIPING_MYSQLD_EXE 指向本机可执行文件。MySQL 的 mysql.exe 应与 mysqld.exe 位于同一目录。
+
+启用 Redis 时，会话空闲 30 分钟过期，登录按账号每分钟限 20 次，权限与停用状态仍按业务库核对。启用 MongoDB 时，最新解析结果供本人在 24 小时内找回，手工修改需确认后保存，正式版本已更新时拒绝覆盖。统计服务只能读取计算图表涉及的列，超时或离线时主服务使用相同的 SQL 计算。
+
+## 在 Windows 上从源码构建
 
 需要 Java 21、Maven 3.9、Node.js 22.12 或更高版本，以及 Python 3.12。确保 `java -version` 与 `mvn -v` 均显示 Java 21。首次构建从仓库根目录运行以下命令。
 
@@ -25,6 +39,7 @@ python -m pip install -r ai/requirements.txt
 npm.cmd --prefix web ci
 npm.cmd --prefix web run build
 mvn -f server/pom.xml clean package
+mvn -f analytics/pom.xml clean package
 mvn -f gateway/pom.xml clean package
 python start.py
 ```
@@ -51,6 +66,6 @@ python start.py
 
 ## 架构范围
 
-本机已实现四端网页、独立网关、一个 Java 业务进程、独立 Python 服务、H2 和可选 MySQL。当前文件保存在数据库，通知和消息使用数据库与页面轮询。地图按演示区域筛选，外部地图链接按地址查询。企业认证使用虚构登记资料。界面中的运营统计依据演示库实际记录。
+已实现四端网页、网关、Java 业务服务、独立统计服务、Python 服务、Redis、MongoDB 和 MySQL。轻量模式保留 H2。附件保存在业务库，通知和消息使用数据库与页面轮询。地图按演示区域筛选，企业认证采用虚构资料。运营统计依据演示库实际记录。
 
-[交付设计与目标架构](docs/decisions-delivery.md) 描述 32 个页面、六条数据流程及服务边界。Nacos、Redis、Kafka、MongoDB、独立对象存储、Elasticsearch 向量检索和八服务独立部署属于扩展设计。
+[交付设计与目标架构](docs/decisions-delivery.md) 描述 32 个页面、六条数据流程及服务边界。Nacos、Kafka、独立对象存储、Elasticsearch 向量检索和其余业务服务拆分属于扩展设计。

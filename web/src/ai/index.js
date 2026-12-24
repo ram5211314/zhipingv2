@@ -4,16 +4,21 @@ import './assistant.css'
 
 export default {
   props: ['mode', 'job', 'resume', 'fileId'],
-  emits: ['close', 'draft'],
-  setup(props) {
+  emits: ['close', 'draft', 'saved'],
+  setup(props, { emit }) {
     const titles = { match: '匹配依据', chat: '求职助手', parse: '简历解析', interview: '模拟面试' }
     const busy = ref(false)
+    const changingDraft = ref(false)
     const error = ref('')
     const result = ref(null)
     const answer = ref('')
     const draft = ref(props.resume || '')
     const exchanges = ref([])
     const dialog = ref()
+    function showResult(data) {
+      result.value = data
+      if (typeof data.draft === 'string') draft.value = data.draft
+    }
     async function send(question = '') {
       if (busy.value) return
       busy.value = true
@@ -30,17 +35,55 @@ export default {
           payload.job_id = props.job?.id
         }
         const data = await api('/ai/' + props.mode, 'POST', payload)
+        if (data.draft_superseded) {
+          error.value = '已处理更新的解析请求。请关闭后从 AI 简历解析入口查看当前草稿。'
+          return
+        }
         if (question.trim()) {
           exchanges.value.push({ prompt: result.value?.next, question, reply: data.text, advice: data.advice })
         }
-        result.value = data
-        if (data.draft) draft.value = data.draft
+        showResult(data)
         answer.value = ''
       } catch (err) {
         error.value = err.message
       } finally {
         busy.value = false
       }
+    }
+    async function restoreDraft() {
+      busy.value = true
+      error.value = ''
+      try {
+        const data = await api('/ai/draft')
+        if (data.draft) showResult(data.draft)
+      } catch (err) {
+        error.value = err.message
+      } finally {
+        busy.value = false
+      }
+    }
+    async function finishDraft(confirm) {
+      if (busy.value || changingDraft.value) return
+      const path = '/ai/draft/' + result.value.draft_id
+      changingDraft.value = true
+      error.value = ''
+      try {
+        if (confirm) {
+          emit('saved', await api(path + '/confirm', 'POST', { content: draft.value }))
+          emit('close')
+        } else {
+          await api(path, 'DELETE')
+          result.value = null
+          draft.value = props.resume || ''
+        }
+      } catch (err) {
+        error.value = err.message
+      } finally {
+        changingDraft.value = false
+      }
+    }
+    function expiryLabel(expiresAt) {
+      return new Date(expiresAt).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
     }
     function restart() {
       exchanges.value = []
@@ -49,13 +92,16 @@ export default {
     }
     onMounted(() => {
       dialog.value.showModal()
-      if (props.mode === 'match' || props.mode === 'interview' || (props.mode === 'parse' && props.fileId)) send()
+      if (props.mode === 'parse' && !props.fileId) restoreDraft()
+      else if (props.mode !== 'chat') send()
     })
-    return { title: titles[props.mode], dialog, result, busy, draft, answer, error, send, exchanges, restart }
+    return { title: titles[props.mode], dialog, result, busy, changingDraft, draft, answer, error,
+      send, exchanges, restart, finishDraft, expiryLabel }
   },
   template: `
-    <dialog class="zh-assist" ref="dialog" @cancel.prevent="$emit('close')" :aria-label="title">
-      <header><strong>{{title}}</strong><button aria-label="关闭助手" @click="$emit('close')">×</button></header>
+    <dialog class="zh-assist" ref="dialog" @cancel.prevent="!changingDraft && $emit('close')"
+      @keydown.esc.stop.prevent="!changingDraft && $emit('close')" :aria-label="title">
+      <header><strong>{{title}}</strong><button aria-label="关闭助手" :disabled="changingDraft" @click="$emit('close')">×</button></header>
       <section>
         <p v-if="mode==='chat' && !exchanges.length">我能查你的投递进度和在招岗位。你可以选一个问题开始。</p>
         <div v-if="mode==='chat'" class="zh-examples">
@@ -80,12 +126,18 @@ export default {
           <b v-if="result.next">第 {{exchanges.length + 1}} 题 · {{result.next}}</b>
           <div v-if="result.complete"><b>练习已完成</b><p>本次共回答三题，可在上方逐题回看反馈。</p><button @click="restart">再练一次</button></div>
         </template>
-        <p v-if="busy" role="status">正在处理…</p>
+        <p v-if="busy || changingDraft" role="status">正在处理…</p>
         <p v-if="error" class="zh-failure" role="alert">{{error}}</p>
         <template v-if="mode==='parse'">
+          <p v-if="result?.draft_id">解析结果保留至 {{expiryLabel(result.expires_at)}}。确认后将保存为在线简历。</p>
+          <p v-else-if="result?.draft_storage_unavailable">暂时无法保存解析草稿，请在关闭前将结果带入简历编辑器。</p>
           <label for="zh-draft">{{result ? '核对并修改草稿' : '粘贴简历文字'}}</label>
-          <textarea v-model="draft" id="zh-draft" rows="7" maxlength="12000"></textarea>
-          <button v-if="!result" class="zh-main" :disabled="busy || !draft.trim()" @click="send()">解析简历</button>
+          <textarea v-model="draft" id="zh-draft" rows="7" maxlength="12000" :disabled="busy || changingDraft"></textarea>
+          <button v-if="!result" class="zh-main" :disabled="busy || (!fileId && !draft.trim())" @click="send()">解析简历</button>
+          <template v-else-if="result.draft_id">
+            <button class="zh-main" :disabled="changingDraft || !draft.trim()" @click="finishDraft(true)">确认保存到在线简历</button>
+            <button type="button" :disabled="changingDraft" @click="finishDraft(false)">丢弃草稿</button>
+          </template>
           <button v-else class="zh-main" :disabled="!draft.trim()" @click="$emit('draft',draft);$emit('close')">带入简历编辑器</button>
         </template>
         <form v-if="mode==='chat'||result?.next" @submit.prevent="send(answer)">

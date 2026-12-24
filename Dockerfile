@@ -10,6 +10,12 @@ WORKDIR /src/server
 COPY server/ ./
 RUN mvn -B -ntp -DskipTests package
 
+FROM maven:3.9-eclipse-temurin-21 AS analytics-build
+WORKDIR /src/analytics
+COPY analytics/ ./
+COPY server/src/main/java/cn/zhiping/analytics/core/ /src/server/src/main/java/cn/zhiping/analytics/core/
+RUN mvn -B -ntp -DskipTests package
+
 FROM maven:3.9-eclipse-temurin-21 AS gateway-build
 WORKDIR /src/gateway
 COPY gateway/ ./
@@ -26,6 +32,10 @@ FROM java-base AS server
 COPY --from=server-build /src/server/target/zhiping-*.jar /app/app.jar
 EXPOSE 8080
 
+FROM java-base AS analytics
+COPY --from=analytics-build /src/analytics/target/analytics-service-*.jar /app/app.jar
+EXPOSE 8092
+
 FROM java-base AS gateway
 COPY --from=gateway-build /src/gateway/target/gateway-*.jar /app/app.jar
 EXPOSE 8090
@@ -34,7 +44,7 @@ FROM python:3.12-slim-bookworm AS ai
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY ai/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && python -c "import docx, fastapi, openai, pypdf, uvicorn"
+RUN pip install --no-cache-dir -r requirements.txt && python -c "import docx, fastapi, openai, pymongo, pypdf, uvicorn"
 COPY ai/service.py .
 USER 10001:10001
 EXPOSE 8091

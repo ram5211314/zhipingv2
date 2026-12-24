@@ -418,6 +418,6 @@
     </section>
   </div>
   <div v-if="notice" class="c-toast" :class="{ error }" role="status">{{ notice }}</div>
-  <ai-panel v-if="aiMode" :mode="aiMode" :job="aiJob" :resume="resume.content" :file-id="aiJob?.fileId" @close="aiMode = ''" @draft="acceptDraft"></ai-panel>
+  <ai-panel v-if="aiMode" :mode="aiMode" :job="aiJob" :resume="resume.content" :file-id="aiJob?.fileId" @close="aiMode = ''" @draft="acceptDraft" @saved="draftSaved"></ai-panel>
   <article v-if="printing" class="c-print-resume"><h1>{{ workspace.profile.name || user.name }} · 简历</h1><div>{{ resume.content }}</div></article>
 </div>

@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import urllib.request
+from pathlib import Path
 
 base = "http://127.0.0.1:" + os.getenv("WEB_PORT", "8090")
 mode = sys.argv[1]
@@ -34,13 +35,36 @@ for username, role in [("admin", "ADMIN"), ("qinghe.hr", "RECRUITER"), ("candida
     session = client()
     user = api(session, "/session", {"username": username, "password": "demo-zhire"})["user"]
     assert user["role"] == role
-    assert api(session, "/workspace")["companies"]
+    workspace = api(session, "/workspace")
+    assert workspace["companies"]
+    if role == "ADMIN":
+        assert workspace["stats"]["source"] == "analytics-service"
 
 marker = "Docker 持久化验证 · 虚构简历"
 resume = api(session, "/resume")
+cookie_file = Path(".local/ci-session")
 if mode == "write":
     resume = api(session, "/resume", {"version": resume["version"], "content": marker}, "PUT")
+    parsed = api(session, "/ai/parse", {"resume": marker})
+    assert parsed["draft"].startswith(marker) and parsed["draft_id"]
+    cookie_file.parent.mkdir(mode=0o700, exist_ok=True)
+    jar = http.cookiejar.MozillaCookieJar(str(cookie_file))
+    remembered = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    api(remembered, "/session", {"username": "candidate", "password": "demo-zhire"})
+    jar.save(ignore_discard=True)
+else:
+    jar = http.cookiejar.MozillaCookieJar(str(cookie_file))
+    jar.load(ignore_discard=True)
+    cookie_file.unlink()
+    remembered = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    assert api(remembered, "/session")["user"]["role"] == "CANDIDATE"
+    draft = api(remembered, "/ai/draft")["draft"]
+    assert draft["draft"].startswith(marker)
+    path = "/ai/draft/" + draft["draft_id"]
+    saved = api(remembered, path + "/confirm", {"content": marker + " 已确认"})
+    assert saved["version"] == resume["version"] + 1
+    assert api(session, "/ai/draft")["draft"] is None
+    print("PASS persisted Redis session and confirmed MongoDB draft")
 assert resume["content"] == marker
-assert api(session, "/ai/parse", {"resume": marker})["draft"].startswith(marker)
 assert api(session, "/ai/chat", {"question": "我的投递进度"})["text"]
-print("PASS", mode, "assets, roles, gateway, database and offline assistant")
+print("PASS", mode, "assets, roles, gateway, MySQL, independent analytics and offline assistant")

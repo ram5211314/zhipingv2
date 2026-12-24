@@ -773,6 +773,13 @@ createApp({
       })
     }
 
+    function draftSaved(saved) {
+      aiMode.value = ''
+      aiDraft.value = ''
+      resume.value = saved
+      flash('已保存为简历版本 ' + saved.version)
+    }
+
     function acceptDraft(text) {
       aiMode.value = ''
       aiDraft.value = text
@@ -863,7 +870,7 @@ createApp({
       categoryRows, hotWords, topNav, personalLinks, demoAccounts, stages, resumeSections, related, listedJobs, profileStats, filteredApplications, privatePages,
       date, dateOnly, sameId, jobsFor, go, goHome, back, boot, changeCity, openMap, search, selectSplit, clearFilters, selectIntent, openIntent, saveIntent, askLogin, privateNav, fill, submitLogin, closeDialog, logout,
       hasFlag, changeFlag, openApply, submitApplication, showPreview, openEdit, saveResume, uploadFile, downloadFile, exportResume, chat, selectChat, openShareResume, sendMessage,
-      showNotices, markAll, openAi, acceptDraft, openProfile, saveProfile, openReport, submitReport, shareUrl, joinFair, toggleExpand, interviewFor, openInterview, practice, listText, fileSize,
+      showNotices, markAll, openAi, acceptDraft, draftSaved, openProfile, saveProfile, openReport, submitReport, shareUrl, joinFair, toggleExpand, interviewFor, openInterview, practice, listText, fileSize,
     }
   },
 }).mount('#app')

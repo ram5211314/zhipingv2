@@ -33,13 +33,77 @@ services:
       <<: *check
       test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=tcp -h 127.0.0.1 -u zhiping zhiping -e 'SELECT 1' >/dev/null"]
 
+  redis:
+    <<: *runtime
+    image: redis:7.4-alpine
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?Run bash deploy/start.sh first}"
+    command:
+      - sh
+      - -ec
+      - |
+        umask 077
+        printf 'requirepass %s\n' "$$REDIS_PASSWORD" >/tmp/redis.conf
+        chown redis:redis /tmp/redis.conf
+        exec docker-entrypoint.sh redis-server /tmp/redis.conf --appendonly yes --maxmemory 96mb --maxmemory-policy noeviction
+    networks: [sessions]
+    volumes:
+      - redis-data:/data
+    mem_limit: 192m
+    healthcheck:
+      <<: *check
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+
+  mongo:
+    <<: *runtime
+    image: mongo:8.0
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: "${MONGO_ROOT_PASSWORD:?Run bash deploy/start.sh first}"
+      MONGO_APP_PASSWORD: "${MONGO_APP_PASSWORD:?Run bash deploy/start.sh first}"
+    volumes:
+      - mongo-data:/data/db
+      - ./deploy/mongo-init.js:/docker-entrypoint-initdb.d/10-zhiping.js:ro
+    networks: [drafts]
+    mem_limit: 768m
+    healthcheck:
+      <<: *check
+      test: ["CMD", "mongosh", "--quiet", "--eval", "const d=db.getSiblingDB('zhiping'); d.auth('drafts',process.env.MONGO_APP_PASSWORD); d.resume_parse_drafts.findOne({})"]
+      interval: 30s
+      timeout: 15s
+
+  analytics:
+    <<: *runtime
+    image: zhipingv2/analytics:local
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms48m -Xmx192m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai"
+      SERVER_ADDRESS: 0.0.0.0
+      ZHIPING_ANALYTICS_TOKEN: "${ANALYTICS_TOKEN:?Run bash deploy/start.sh first}"
+      ZHIPING_MYSQL_USER: zhiping_stats
+      ZHIPING_MYSQL_PASSWORD: "${STATS_PASSWORD:?Run bash deploy/start.sh first}"
+      ZHIPING_MYSQL_URL: "jdbc:mysql://db:3306/zhiping?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai&sslMode=REQUIRED"
+    networks: [database, reports]
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 448m
+    healthcheck:
+      <<: *check
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8092/health"]
+
   ai:
     <<: *runtime
     image: zhipingv2/ai:local
     environment:
       TZ: Asia/Shanghai
       ZHIPING_DEEPSEEK: "0"
-    networks: [assistant]
+      ZHIPING_SERVICE_TOKEN: "${AI_TOKEN:?Run bash deploy/start.sh first}"
+      ZHIPING_MONGO_URI: "mongodb://drafts:${MONGO_APP_PASSWORD:?Run bash deploy/start.sh first}@mongo:27017/zhiping"
+    networks: [assistant, drafts]
+    depends_on:
+      mongo:
+        condition: service_started
     mem_limit: 512m
     healthcheck:
       <<: *check
@@ -53,18 +117,25 @@ services:
       JAVA_TOOL_OPTIONS: "-Xms96m -Xmx384m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai"
       SERVER_ADDRESS: 0.0.0.0
       SERVER_PORT: "8080"
-      SPRING_PROFILES_ACTIVE: mysql
+      SPRING_PROFILES_ACTIVE: mysql,redis
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: "${REDIS_PASSWORD:?Run bash deploy/start.sh first}"
+      ZHIPING_ANALYTICS_URL: http://analytics:8092
+      ZHIPING_ANALYTICS_TOKEN: "${ANALYTICS_TOKEN:?Run bash deploy/start.sh first}"
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "8"
       ZHIPING_MYSQL_USER: zhiping
       ZHIPING_MYSQL_PASSWORD: "${DB_PASSWORD:?Run bash deploy/start.sh first}"
       ZHIPING_MYSQL_URL: "jdbc:mysql://db:3306/zhiping?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai&sslMode=REQUIRED"
       ZHIPING_AI_URL: http://ai:8091
+      ZHIPING_SERVICE_TOKEN: "${AI_TOKEN:?Run bash deploy/start.sh first}"
     depends_on:
       db:
         condition: service_healthy
       ai:
         condition: service_started
-    networks: [api, database, assistant]
+      redis:
+        condition: service_healthy
+    networks: [api, database, assistant, sessions, reports]
     mem_limit: 832m
     healthcheck:
       <<: *check
@@ -90,6 +161,12 @@ services:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8090/ >/dev/null && curl -fsS -H 'X-Zhiping-Request: web' http://127.0.0.1:8090/api/jobs >/dev/null"]
 
 networks:
+  sessions:
+    internal: true
+  drafts:
+    internal: true
+  reports:
+    internal: true
   edge: {}
   api:
     internal: true
@@ -99,3 +176,5 @@ networks:
     internal: true
 volumes:
   db-data: {}
+  redis-data: {}
+  mongo-data: {}

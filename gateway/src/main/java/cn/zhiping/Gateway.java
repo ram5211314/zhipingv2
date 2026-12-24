@@ -29,7 +29,8 @@ public class Gateway {
         return routes.routes()
                 .route("recruitment", route -> route.path("/api/**")
                         .filters(filters -> filters.removeRequestHeader("X-User-Id")
-                                .removeRequestHeader("X-Company-Id").removeRequestHeader("X-Zhiping-Service"))
+                                .removeRequestHeader("X-Company-Id").removeRequestHeader("X-Zhiping-Service")
+                                .removeRequestHeader("X-Zhiping-Service-Token"))
                         .uri(System.getenv().getOrDefault("ZHIPING_SERVER_URL", "http://127.0.0.1:8080")))
                 .build();
     }

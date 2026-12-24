@@ -15,6 +15,13 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 class ApiErrors {
+    @ExceptionHandler({org.springframework.data.redis.RedisConnectionFailureException.class,
+            org.springframework.dao.QueryTimeoutException.class})
+    ResponseEntity<Map<String, String>> unavailable() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(Map.of("message", "服务暂时不可用，请稍后再试"));
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<Map<String, String>> response(ResponseStatusException error) {
         return ResponseEntity.status(error.getStatusCode())

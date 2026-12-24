@@ -4,14 +4,109 @@ import io
 import json
 import os
 import re
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+from secrets import compare_digest
+from time import time_ns
+from uuid import uuid4
 from zipfile import ZipFile
 from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+DRAFT_LIFETIME = timedelta(days=1)
+
+
+def recruitment_only(x_zhiping_service: str = Header(), x_zhiping_service_token: str | None = Header(None)):
+    if x_zhiping_service != "recruitment":
+        raise HTTPException(403)
+    token = os.getenv("ZHIPING_SERVICE_TOKEN")
+    if token and not compare_digest((x_zhiping_service_token or "").encode(), token.encode()):
+        raise HTTPException(403)
+
+
+@lru_cache(maxsize=1)
+def draft_collection(uri):
+    from pymongo import MongoClient, ReadPreference
+
+    client = MongoClient(uri, timeoutMS=3000, serverSelectionTimeoutMS=2000, tz_aware=True)
+    try:
+        collection = client.get_default_database(read_preference=ReadPreference.PRIMARY)["resume_parse_drafts"]
+        collection.create_index("expires_at", expireAfterSeconds=0)
+    except Exception:
+        client.close()
+        raise
+    return collection
+
+
+@contextmanager
+def draft_storage():
+    uri = os.getenv("ZHIPING_MONGO_URI", "").strip()
+    if not uri:
+        yield None
+        return
+    try:
+        from pymongo.errors import PyMongoError
+    except ImportError:
+        raise HTTPException(503, "草稿存储暂时不可用") from None
+    try:
+        yield draft_collection(uri)
+    except (PyMongoError, ValueError):
+        raise HTTPException(503, "草稿存储暂时不可用") from None
+
+
+def draft_response(document):
+    return {**document["result"], "draft_id": document["draft_id"],
+            "expires_at": document["expires_at"], "base_version": document["base_version"]}
+
+
+def store_draft(data, result, requested_at):
+    try:
+        with draft_storage() as collection:
+            if collection is None:
+                return
+            document = {"_id": data.owner_id, "draft_id": uuid4().hex, "base_version": data.version,
+                        "requested_at": requested_at,
+                        "expires_at": datetime.now(timezone.utc) + DRAFT_LIFETIME, "result": result.copy()}
+            collection.update_one({"_id": data.owner_id}, {"$setOnInsert": {"expires_at": document["expires_at"]}},
+                                  upsert=True)
+            updated = collection.replace_one({"_id": data.owner_id, "$or": [
+                {"base_version": {"$exists": False}},
+                {"base_version": {"$lt": data.version}},
+                {"base_version": data.version, "requested_at": {"$lt": requested_at}},
+            ]}, document)
+            if updated.matched_count:
+                result.update(draft_response(document))
+            else:
+                result["draft_superseded"] = True
+    except HTTPException:
+        result["draft_storage_unavailable"] = True
+
+
+@app.get("/drafts/{owner_id}", dependencies=[Depends(recruitment_only)])
+def read_draft(owner_id: int, draft_id: str | None = None):
+    with draft_storage() as collection:
+        if collection is None:
+            return {"enabled": False, "draft": None}
+        query = {"_id": owner_id, "expires_at": {"$gt": datetime.now(timezone.utc)},
+                 "draft_id": draft_id if draft_id is not None else {"$exists": True}}
+        document = collection.find_one(query)
+        return {"enabled": True, "draft": draft_response(document) if document else None}
+
+
+@app.delete("/drafts/{owner_id}/{draft_id}", dependencies=[Depends(recruitment_only)])
+def delete_draft(owner_id: int, draft_id: str):
+    with draft_storage() as collection:
+        if collection is None:
+            return {"deleted": False}
+        # Retain only ordering metadata until expiry so a slower in-flight parse cannot restore a discarded draft.
+        cleared = collection.update_one({"_id": owner_id, "draft_id": draft_id,
+                                         "expires_at": {"$gt": datetime.now(timezone.utc)}},
+                                        {"$unset": {"draft_id": "", "result": ""}})
+        return {"deleted": bool(cleared.modified_count)}
 
 
 @app.get("/health")
@@ -25,7 +120,8 @@ class Input(BaseModel):
     resume: str = Field("", max_length=12000)
     file: dict[str, str] | None = None
     job: dict[str, str] = Field(default_factory=dict)
-    version: int | None = None
+    version: int | None = Field(None, ge=0)
+    owner_id: int | None = Field(None, gt=0)
     turn: int = Field(0, ge=0, le=3)
     applications: list[dict] = Field(default_factory=list, max_length=20)
     jobs: list[dict] = Field(default_factory=list, max_length=40)
@@ -177,10 +273,9 @@ def optional_coaching(data, result):
         result["notice"] = "外部建议暂时不可用，已保留本地结果。"
 
 
-@app.post("/analyze")
-def analyze(data: Input, x_zhiping_service: str = Header()):
-    if x_zhiping_service != "recruitment":
-        raise HTTPException(403)
+@app.post("/analyze", dependencies=[Depends(recruitment_only)])
+def analyze(data: Input):
+    requested_at = time_ns()
     if data.mode == "parse":
         result = extract(document(data.file) if data.file else data.resume)
     elif data.mode == "match":
@@ -191,4 +286,6 @@ def analyze(data: Input, x_zhiping_service: str = Header()):
         result = practice(data)
     result["source"] = "本地规则分析" if data.mode != "chat" else "本人可见记录 · 只读"
     optional_coaching(data, result)
+    if data.mode == "parse" and data.owner_id is not None and data.version is not None:
+        store_draft(data, result, requested_at)
     return result

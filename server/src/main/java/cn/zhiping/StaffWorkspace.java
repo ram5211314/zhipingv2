@@ -1,7 +1,5 @@
 package cn.zhiping;
 
-import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,20 +16,14 @@ class StaffWorkspace {
             "resolve", "reports", "settings", "system");
     private static final Set<String> ACCOUNT_STATUSES = Set.of("ACTIVE", "DISABLED");
     private static final Set<String> COMPANY_STATUSES = Set.of("ACTIVE", "DISABLED", "PENDING", "DECLINED");
-    private static final List<String> METRICS = List.of("users", "companies", "jobs", "applications");
-    private static final String METRIC_ROWS = """
-            select 'users' as metric, created_at as recorded_at from accounts where ?
-            union all select 'companies', created_at from companies where ? and status='ACTIVE'
-            union all select 'jobs', j.created_at from jobs j join companies c on c.id=j.company_id
-                where ? and j.status='OPEN' and c.status='ACTIVE'
-            union all select 'applications', applied_at from applications where ?
-            """;
     private final RecruitmentApi recruitment;
     private final ApiSupport store;
+    private final AdminAnalytics analytics;
 
-    StaffWorkspace(RecruitmentApi recruitment, ApiSupport store) {
+    StaffWorkspace(RecruitmentApi recruitment, ApiSupport store, AdminAnalytics analytics) {
         this.recruitment = recruitment;
         this.store = store;
+        this.analytics = analytics;
     }
 
     void recruiterWorkspace(RecruitmentApi.User account, Map<String, Object> result) {
@@ -71,7 +63,7 @@ class StaffWorkspace {
 
     void adminWorkspace(Map<String, Object> result, List<String> permissions, String from, String to) {
         result.put("permissions", permissions);
-        result.put("stats", stats(permissions, from, to));
+        result.put("stats", analytics.read(permissions, from, to));
         if (permissions.contains("users") || permissions.contains("organization")) {
             var users = store.rows("""
                     select id,display_name as name,username,role,company_id,status,department,permissions,created_at
@@ -95,51 +87,6 @@ class StaffWorkspace {
             var settings = store.db.queryForList("select data from platform_settings where id = 1", String.class);
             result.put("settings", settings.isEmpty() ? Map.of() : store.payload(settings.getFirst()));
         }
-    }
-
-    private Map<String, Object> stats(List<String> permissions, String from, String to) {
-        LocalDate end = to.isBlank() ? LocalDate.now() : date(to);
-        LocalDate start = from.isBlank() ? end.minusDays(29) : date(from);
-        if (start.isAfter(end) || end.isAfter(start.plusDays(366))) {
-            throw fail(HttpStatus.BAD_REQUEST, "统计日期范围无效");
-        }
-        var buckets = new LinkedHashMap<LocalDate, Map<String, Object>>();
-        for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
-            var row = emptyMetrics();
-            row.put("date", day.toString());
-            buckets.put(day, row);
-        }
-        boolean users = permissions.contains("users");
-        boolean companies = permissions.contains("companies");
-        boolean jobs = permissions.contains("jobs");
-        var result = emptyMetrics();
-        store.db.query("""
-                select metric, cast(recorded_at as date) as metric_date, count(*) as total from (
-                """ + METRIC_ROWS + """
-                ) metric_rows where recorded_at >= ? and recorded_at < ?
-                group by metric, cast(recorded_at as date)
-                """, (org.springframework.jdbc.core.RowCallbackHandler) row -> {
-            String metric = row.getString("metric");
-            var bucket = buckets.get(row.getObject("metric_date", LocalDate.class));
-            long total = row.getLong("total");
-            bucket.put(metric, total);
-            result.put(metric, ((Number) result.get(metric)).longValue() + total);
-        }, users, companies, jobs, jobs, start.atStartOfDay(), end.plusDays(1).atStartOfDay());
-        if (from.isBlank() && to.isBlank()) {
-            store.db.query("select metric, count(*) as total from (" + METRIC_ROWS + ") metric_rows group by metric",
-                    (org.springframework.jdbc.core.RowCallbackHandler) row ->
-                            result.put(row.getString("metric"), row.getLong("total")),
-                    users, companies, jobs, jobs);
-        }
-        buckets.values().forEach(row -> row.put("count", row.get("applications")));
-        result.put("trend", new ArrayList<>(buckets.values()));
-        return result;
-    }
-
-    private Map<String, Object> emptyMetrics() {
-        var values = new LinkedHashMap<String, Object>();
-        METRICS.forEach(metric -> values.put(metric, 0L));
-        return values;
     }
 
     Map<String, Object> recruiterAction(RecruitmentApi.User account, String type, Map<String, Object> body) {

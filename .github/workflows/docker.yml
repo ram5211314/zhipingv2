@@ -12,6 +12,7 @@ on:
       - gateway/**
       - web/**
       - ai/**
+      - analytics/**
       - tests/docker-smoke.py
 permissions:
   contents: read
@@ -30,6 +31,7 @@ jobs:
           python3 tests/docker-smoke.py write
           bash deploy/backup.sh
           docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
+          sleep 2
           docker compose down
           docker compose up -d --no-build --pull never --wait --wait-timeout 240
           python3 tests/docker-smoke.py verify
@@ -38,7 +40,7 @@ jobs:
         run: |
           docker compose ps -a
           docker compose logs --tail=75 gateway server ai
-      - name: Save four images and installation scripts
+      - name: Save seven images and installation scripts
         run: bash deploy/export.sh
       - uses: actions/upload-artifact@v6
         with:

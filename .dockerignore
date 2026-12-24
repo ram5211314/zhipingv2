@@ -2,6 +2,10 @@
 !ai/
 !ai/service.py
 !ai/requirements.txt
+!analytics/
+!analytics/pom.xml
+!analytics/src/
+!analytics/src/**
 !server/
 !server/pom.xml
 !server/src/

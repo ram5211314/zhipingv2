@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 .local/
+*.pyc
 reference/
 notes/
 node_modules/

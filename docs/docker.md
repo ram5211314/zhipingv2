@@ -6,10 +6,10 @@
 
 | 用途 | vCPU | 内存 | SSD | 建议公网带宽 |
 | --- | ---: | ---: | ---: | ---: |
-| 个人演示，优先导入已构建镜像 | 2 | 4 GB | 50 GB | 3–5 Mbps |
-| 多人试用或经常从源码构建 | 4 | 8 GB | 80 GB | 5–10 Mbps |
+| 七服务演示，优先导入已构建镜像 | 4 | 8 GB | 50 GB | 3–5 Mbps |
+| 多人试用或经常从源码构建 | 8 | 16 GB | 80 GB | 5–10 Mbps |
 
-这些数字是预估，未做并发容量测试。四个容器的内存上限合计 2944 MiB，另需给 Linux、Docker 与文件缓存留空间。镜像构建也会占用内存。无需 GPU。数据库保存简历附件，磁盘预算应计入附件增长和异机备份。
+这些数字是预估，未做并发容量测试。七个容器的内存上限合计 4352 MiB，另需给 Linux、Docker 与文件缓存留空间。镜像构建也会占用内存。无需 GPU。数据库保存简历附件，磁盘预算应计入附件增长和异机备份。
 
 建议选择 x86_64 的 Ubuntu Server 24.04 LTS。安装 [Docker Engine 和 Compose 插件](https://docs.docker.com/engine/install/ubuntu/)，建议 Engine 28 以上及近期 Compose。运行下列命令确认当前用户可以访问 Docker。
 
@@ -29,7 +29,7 @@ docker compose ps
 curl -fsS http://127.0.0.1:8090/ | head
 ```
 
-启动脚本会首次生成 .env，包含两组随机数据库密码。请保密、备份，不要上传仓库。端口冲突时只修改 .env 中的 WEB_PORT，再执行 docker compose up -d --no-build --pull never --wait。已有数据库卷不会因修改 .env 自动改密码。保留同一项目名 zhipingv2 和同一份 .env。
+启动脚本会首次生成 .env，包含随机数据库密码和内部服务令牌。请保密、备份，不要上传仓库。端口冲突时只修改 .env 中的 WEB_PORT，再执行 docker compose up -d --no-build --pull never --wait。已有数据库卷不会因修改 .env 自动改密码。保留同一项目名 zhipingv2 和同一份 .env。
 
 ## 从个人电脑访问
 
@@ -39,7 +39,7 @@ curl -fsS http://127.0.0.1:8090/ | head
 ssh -N -L 127.0.0.1:18090:127.0.0.1:8090 用户名@服务器地址
 ```
 
-云防火墙仅放行自己来源地址需要的 SSH 端口。无需向公网开放 8090、8080、8091 或 3306。网关采用 [Docker 的回环端口绑定](https://docs.docker.com/engine/network/port-publishing/)。多人试用可各自使用授权 SSH 访问或私有 VPN。公开上线前应先取消演示快捷登录、更换所有演示账号、设置独立权限、配置域名和 HTTPS、登录限流及备份恢复演练。
+云防火墙仅放行自己来源地址需要的 SSH 端口。无需向公网开放 8090、8080、8091 或 3306。网关采用 [Docker 的回环端口绑定](https://docs.docker.com/engine/network/port-publishing/)。多人试用可各自使用授权 SSH 访问或私有 VPN。公开上线前应先取消演示快捷登录、更换所有演示账号、设置独立权限、配置域名和 HTTPS、完善访问控制并演练备份恢复。
 
 在登录页选择应聘者 candidate、招聘人员 qinghe.hr 或 xinghe.hr、平台管理 admin。演示密码均为 demo-zhire。窄屏使用应聘 H5。
 
@@ -48,7 +48,8 @@ ssh -N -L 127.0.0.1:18090:127.0.0.1:8090 用户名@服务器地址
 - gateway 提供四端静态资源与 API 路由，仅映射 127.0.0.1:8090。
 - server 通过内部网络访问 MySQL 8.4 和 ai。数据库保存在命名卷 zhipingv2_db-data。
 - ai 使用本地规则解析、匹配、问答和模拟面试。无需外部密钥。
-- db、server、gateway 和 ai 均有健康检查及日志轮转。首次启动可能需要几分钟。
+- redis 存储登录会话和限流计数。mongo 保存 24 小时内的解析草稿，只有 ai 可以访问。analytics 用只读列权限计算平台概览，服务不可用时由 server 计算。备份脚本只备份 MySQL 正式数据，不包含临时会话和解析草稿。
+- 七个容器均有健康检查及日志轮转。首次启动可能需要几分钟。
 
 ```bash
 docker compose ps
@@ -66,9 +67,9 @@ docker load -i images.tar.gz
 docker compose up -d --wait db
 set -o pipefail
 gzip -dc backups/备份文件.sql.gz | docker compose exec -T db sh -ec 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u zhiping zhiping'
-docker compose up -d --no-build --pull never --wait
+bash deploy/start.sh
 ```
 
 ## 自行构建离线包
 
-在 Linux x86_64 上使用源码包运行 bash deploy/start.sh，验证页面后执行 bash deploy/export.sh。release 目录仅包含四个镜像、启动和备份脚本、Compose 配置及这份说明。导出镜像不会带走数据库和 .env。GitHub Actions 也会在构建成功并通过重建验证后提供相同结构的压缩包。
+在 Linux x86_64 上使用源码包运行 bash deploy/start.sh，验证页面后执行 bash deploy/export.sh。release 目录仅包含七个镜像、启动和备份脚本、Compose 配置及这份说明。导出镜像不会带走数据库和 .env。GitHub Actions 也会在构建成功并通过重建验证后提供相同结构的压缩包。

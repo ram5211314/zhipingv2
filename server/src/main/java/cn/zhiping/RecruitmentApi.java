@@ -36,8 +36,11 @@ class RecruitmentApi {
     private final BCryptPasswordEncoder encoder;
     private final ApiSupport store;
     private final String dummyHash;
+    private final java.util.Optional<LoginLimit> limit;
 
-    RecruitmentApi(JdbcTemplate db, BCryptPasswordEncoder encoder, ApiSupport store) {
+    RecruitmentApi(JdbcTemplate db, BCryptPasswordEncoder encoder, ApiSupport store,
+                   java.util.Optional<LoginLimit> limit) {
+        this.limit = limit;
         this.db = db;
         this.encoder = encoder;
         this.store = store;
@@ -52,6 +55,7 @@ class RecruitmentApi {
     @PostMapping(path = "/session", consumes = "application/json")
     Map<String, Object> login(@RequestBody Credentials body, HttpServletRequest request) {
         String username = required(body.username(), 40, "账号");
+        limit.ifPresent(guard -> guard.check(username));
         String password = body.password();
         if (password == null || password.isBlank() || password.getBytes(StandardCharsets.UTF_8).length > 72) {
             throw fail(HttpStatus.BAD_REQUEST, "密码格式无效");
@@ -69,7 +73,7 @@ class RecruitmentApi {
         }
         invalidate(request);
         var session = request.getSession();
-        session.setAttribute("account", login.user());
+        session.setAttribute("accountId", login.user().id());
         session.setAttribute("accountVersion", login.version());
         return Map.of("user", login.user());
     }
@@ -363,14 +367,14 @@ class RecruitmentApi {
 
     User optionalUser(HttpServletRequest request) {
         var session = request.getSession(false);
-        if (session == null || !(session.getAttribute("account") instanceof User stored)) {
+        if (session == null || !(session.getAttribute("accountId") instanceof Long accountId)) {
             return null;
         }
         var rows = db.query("""
                 select id,display_name,role,company_id,status,session_version from accounts where id = ?
                 """, (row, n) -> new Login(new User(row.getLong("id"), row.getString("display_name"),
                 row.getString("role"), row.getObject("company_id", Long.class)), null,
-                row.getString("status"), row.getLong("session_version")), stored.id());
+                row.getString("status"), row.getLong("session_version")), accountId);
         if (rows.isEmpty() || !"ACTIVE".equals(rows.getFirst().status())
                 || !Long.valueOf(rows.getFirst().version()).equals(session.getAttribute("accountVersion"))) {
             invalidate(request);
