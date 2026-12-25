@@ -88,6 +88,37 @@ create table if not exists resume_files (
     foreign key (candidate_id) references accounts(id)
 ) engine=InnoDB default charset=utf8mb4;
 
+create table if not exists resume_file_objects (
+    file_id bigint primary key,
+    object_key varchar(200) not null unique,
+    foreign key (file_id) references resume_files(id)
+) engine=InnoDB default charset=utf8mb4;
+
+create table if not exists resume_parse_tasks (
+    id varchar(32) primary key,
+    candidate_id bigint not null,
+    file_id bigint not null,
+    base_version bigint not null,
+    status varchar(16) not null,
+    attempts int not null default 0,
+    available_at bigint not null,
+    created_at bigint not null,
+    published_at bigint,
+    publish_token varchar(32),
+    publish_lease_until bigint,
+    run_token varchar(32),
+    run_lease_until bigint,
+    expires_at bigint,
+    result_json mediumtext,
+    error_message varchar(255),
+    foreign key (candidate_id) references accounts(id),
+    foreign key (file_id) references resume_files(id),
+    index parse_tasks_queue (status, available_at),
+    index parse_tasks_runs (status, run_lease_until),
+    index parse_tasks_expiry (status, expires_at),
+    index parse_tasks_candidate (candidate_id, created_at)
+) engine=InnoDB default charset=utf8mb4;
+
 create table if not exists applications (
     id bigint auto_increment primary key,
     candidate_id bigint not null,

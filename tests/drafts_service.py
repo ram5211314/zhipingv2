@@ -128,6 +128,14 @@ class DraftTests(unittest.TestCase):
             self.assertEqual(self.client.get("/drafts/11").status_code, 503)
             self.assertTrue(self.parse(resume="Python")["draft_storage_unavailable"])
 
+    def test_queued_parse_skips_external_coaching_and_cannot_replace_a_draft(self):
+        existing = self.parse(resume="Java")
+        with patch.object(service, "optional_coaching", side_effect=AssertionError("Unexpected coaching")):
+            data = self.parse(owner_id=None, local_only=True, file={"name": "demo.txt", "data": "UHl0aG9u"})
+        self.assertEqual(data["draft"], "Python")
+        self.assertNotIn("draft_id", data)
+        self.assertEqual(self.client.get("/drafts/11").json()["draft"], existing)
+
     def test_internal_header_is_required(self):
         response = self.client.get("/drafts/11", headers={"X-Zhiping-Service": "wrong"})
         self.assertEqual(response.status_code, 403)

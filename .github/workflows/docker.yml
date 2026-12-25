@@ -15,6 +15,8 @@ on:
       - analytics/**
       - tests/docker-smoke.py
       - tests/search-smoke.py
+      - tests/attachments-smoke.py
+      - tests/tasks-smoke.py
 permissions:
   contents: read
 jobs:
@@ -22,7 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      COMPOSE_FILE: compose.yaml:compose.search.yaml
+      COMPOSE_FILE: compose.yaml:compose.search.yaml:compose.tasks.yaml
     steps:
       - uses: actions/checkout@v6
         with:
@@ -40,12 +42,16 @@ jobs:
           python3 tests/docker-smoke.py verify
       - name: Check search, index updates, outage and recovery
         run: python3 tests/search-smoke.py
+      - name: Verify private attachments and asynchronous parsing
+        run: |
+          python3 tests/attachments-smoke.py
+          python3 tests/tasks-smoke.py
       - name: Collect diagnostics
         if: failure()
         run: |
           docker compose ps -a
-          docker compose logs --tail=75 gateway server ai search
-      - name: Save base and search images and installation scripts
+          docker compose logs --tail=75 gateway server ai search kafka objects
+      - name: Save deployment images and installation scripts
         run: bash deploy/export.sh
       - uses: actions/upload-artifact@v6
         with:

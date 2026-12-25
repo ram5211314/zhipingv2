@@ -58,6 +58,10 @@ python start.py
 
 Windows 默认直接查业务库。Linux 可运行 `bash deploy/start.sh --search`，启用单节点 Elasticsearch。审核、编辑、关闭和企业状态变更会在同一数据库事务中记录同步任务。索引只用于找候选职位，返回结果前会从业务库复核当前状态。搜索节点无法响应时，接口切回业务库。
 
+## 附件与异步解析
+
+Windows 默认保留数据库附件和同步解析。Linux 可以运行 `bash deploy/start.sh --tasks` 启用 SeaweedFS 的 S3 接口和 Kafka，或者用 `--full` 同时启用职位索引。上传后的对象只可通过授权接口读取。简历解析任务由 MySQL 保存，Kafka 消息只包含任务编号。求职者确认草稿时仍需校验正式简历版本。
+
 ## 数据与权限
 
 默认使用 H2 文件库，启动时补齐演示数据。也可以单独创建空的 MySQL 8 库，使用只对该库有建表和读写权限的账号，配置环境变量 `SPRING_PROFILES_ACTIVE=mysql`、`ZHIPING_MYSQL_URL`、`ZHIPING_MYSQL_USER`、`ZHIPING_MYSQL_PASSWORD`。连接地址示例为 `jdbc:mysql://127.0.0.1:3306/zhiping?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai`。两种配置各用独立数据库。

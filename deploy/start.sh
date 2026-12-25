@@ -3,8 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:-}" in
   --search) export COMPOSE_FILE=compose.yaml:compose.search.yaml ;;
+  --tasks) export COMPOSE_FILE=compose.yaml:compose.tasks.yaml ;;
+  --full) export COMPOSE_FILE=compose.yaml:compose.search.yaml:compose.tasks.yaml ;;
   "") ;;
-  *) echo '使用 bash deploy/start.sh 或 bash deploy/start.sh --search' >&2; exit 1 ;;
+  *) echo '使用 bash deploy/start.sh，可选 --search、--tasks 或 --full' >&2; exit 1 ;;
 esac
 docker compose version
 docker info >/dev/null
@@ -23,7 +25,7 @@ if [[ ! -e .env ]]; then
     printf 'DB_PASSWORD=%s\nDB_ROOT_PASSWORD=%s\nWEB_PORT=8090\n' "$password" "$root_password" > .env
   )
 fi
-for name in REDIS_PASSWORD MONGO_ROOT_PASSWORD MONGO_APP_PASSWORD ANALYTICS_TOKEN STATS_PASSWORD AI_TOKEN; do
+for name in REDIS_PASSWORD MONGO_ROOT_PASSWORD MONGO_APP_PASSWORD ANALYTICS_TOKEN STATS_PASSWORD AI_TOKEN S3_APP_PASSWORD; do
   if ! grep -q "^${name}=" .env; then
     printf '\n%s=%s\n' "$name" "$(random_hex)" >> .env
   fi
@@ -41,6 +43,12 @@ if [[ "${COMPOSE_FILE:-}" == *compose.search.yaml* ]]; then
   docker compose up -d --no-build --pull never --wait --wait-timeout 240 search
 fi
 # Only grant access to the columns used in aggregate queries, once the schema exists.
+if [[ "${COMPOSE_FILE:-}" == *compose.tasks.yaml* ]]; then
+  docker compose pull --policy missing objects kafka
+  docker compose up -d --no-build --pull never --wait --wait-timeout 240 objects kafka
+  docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
+    --create --if-not-exists --topic zhiping.resume.parse.v1 --partitions 1 --replication-factor 1
+fi
 docker compose up --no-build --pull never -d --wait --wait-timeout 240 server
 stats_password=${STATS_PASSWORD:-$(sed -n 's/^STATS_PASSWORD=//p' .env)}
 [[ "$stats_password" =~ ^[0-9a-fA-F]{48}$ ]] || { echo 'STATS_PASSWORD 需要 48 位十六进制字符串。' >&2; exit 1; }

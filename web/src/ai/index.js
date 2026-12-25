@@ -1,6 +1,13 @@
-import { ref, onMounted } from 'vue'
+import { computed, ref, onBeforeUnmount, onMounted } from 'vue'
 import { api } from '../api'
 import './assistant.css'
+
+const tasksPath = '/ai/parse/tasks'
+const taskPollDelay = 1200
+const taskMessages = {
+  QUEUED: '附件解析已排队。关闭面板后，可从 AI 简历解析入口继续查看。',
+  RUNNING: '正在读取并解析附件。关闭面板后，可从 AI 简历解析入口继续查看。',
+}
 
 export default {
   props: ['mode', 'job', 'resume', 'fileId'],
@@ -15,26 +22,79 @@ export default {
     const draft = ref(props.resume || '')
     const exchanges = ref([])
     const dialog = ref()
+    const attachmentId = ref(props.fileId || null)
+    const task = ref(null)
+    const taskStatus = computed(() => taskMessages[task.value?.status])
+    const canConfirmDraft = computed(() => Boolean(result.value?.draft_id || task.value?.status === 'SUCCEEDED'))
+    const latestTaskUnavailable = ref(false)
+    let asyncEnabled = true
+    let pollTimer
+    let closed = false
+
     function showResult(data) {
       result.value = data
       if (typeof data.draft === 'string') draft.value = data.draft
     }
+
+    function reviewTask(data) {
+      if (closed) return
+      task.value = data
+      attachmentId.value = data.file_id
+      if (taskStatus.value) {
+        pollTimer = setTimeout(refreshTask, taskPollDelay)
+      } else if (data.status === 'SUCCEEDED' && data.result) {
+        showResult(data.result)
+      } else {
+        error.value = data.error || '这次附件解析已结束。请重新解析附件。'
+      }
+    }
+
+    async function refreshTask() {
+      const id = task.value.id
+      error.value = ''
+      try {
+        const data = await api(tasksPath + '/' + id)
+        if (task.value?.id === id) reviewTask(data)
+      } catch (err) {
+        if (closed || task.value?.id !== id) return
+        if (err.status === 404 || err.status === 501) {
+          task.value = null
+          asyncEnabled = err.status !== 501
+          error.value = '无法继续查看这次任务。请重新解析附件。'
+        } else {
+          error.value = err.message
+        }
+      }
+    }
+
     async function send(question = '') {
       if (busy.value) return
       busy.value = true
       error.value = ''
+      latestTaskUnavailable.value = false
       try {
         const payload = { question: question.trim(), turn: 0 }
         if (props.mode === 'interview') {
           payload.application_id = props.job?.application_id || props.job?.id
           payload.turn = exchanges.value.length + Number(Boolean(result.value))
         } else if (props.mode === 'parse') {
+          if (attachmentId.value && asyncEnabled) {
+            try {
+              reviewTask(await api(tasksPath, 'POST', { file_id: attachmentId.value }))
+              return
+            } catch (err) {
+              if (err.status !== 501 || closed) throw err
+              asyncEnabled = false
+              task.value = null
+            }
+          }
           payload.resume = draft.value
-          payload.file_id = props.fileId || undefined
+          payload.file_id = attachmentId.value || undefined
         } else if (props.mode === 'match') {
           payload.job_id = props.job?.id
         }
         const data = await api('/ai/' + props.mode, 'POST', payload)
+        if (closed) return
         if (data.draft_superseded) {
           error.value = '已处理更新的解析请求。请关闭后从 AI 简历解析入口查看当前草稿。'
           return
@@ -50,21 +110,57 @@ export default {
         busy.value = false
       }
     }
+
+    async function openParse() {
+      busy.value = true
+      error.value = ''
+      latestTaskUnavailable.value = false
+      try {
+        const filter = attachmentId.value ? '?file_id=' + encodeURIComponent(attachmentId.value) : ''
+        reviewTask(await api(tasksPath + '/latest' + filter))
+        return
+      } catch (err) {
+        if (closed) return
+        if (err.status === 501) asyncEnabled = false
+        else if (err.status !== 404) {
+          latestTaskUnavailable.value = true
+          error.value = err.message
+          return
+        }
+      } finally {
+        busy.value = false
+      }
+      if (attachmentId.value) await send()
+      else await restoreDraft()
+    }
+
     async function restoreDraft() {
       busy.value = true
       error.value = ''
       try {
         const data = await api('/ai/draft')
-        if (data.draft) showResult(data.draft)
+        if (!closed && data.draft) showResult(data.draft)
       } catch (err) {
         error.value = err.message
       } finally {
         busy.value = false
       }
     }
+
+    function useTextParse() {
+      clearTimeout(pollTimer)
+      attachmentId.value = null
+      task.value = null
+      result.value = null
+      draft.value = props.resume || ''
+      latestTaskUnavailable.value = false
+      return restoreDraft()
+    }
+
     async function finishDraft(confirm) {
       if (busy.value || changingDraft.value) return
-      const path = '/ai/draft/' + result.value.draft_id
+      const asyncTask = task.value
+      const path = asyncTask ? tasksPath + '/' + asyncTask.id : '/ai/draft/' + result.value.draft_id
       changingDraft.value = true
       error.value = ''
       try {
@@ -73,8 +169,10 @@ export default {
           emit('close')
         } else {
           await api(path, 'DELETE')
+          task.value = null
           result.value = null
           draft.value = props.resume || ''
+          if (asyncTask && !props.fileId) await useTextParse()
         }
       } catch (err) {
         error.value = err.message
@@ -92,11 +190,16 @@ export default {
     }
     onMounted(() => {
       dialog.value.showModal()
-      if (props.mode === 'parse' && !props.fileId) restoreDraft()
+      if (props.mode === 'parse') openParse()
       else if (props.mode !== 'chat') send()
     })
+    onBeforeUnmount(() => {
+      closed = true
+      clearTimeout(pollTimer)
+    })
     return { title: titles[props.mode], dialog, result, busy, changingDraft, draft, answer, error,
-      send, exchanges, restart, finishDraft, expiryLabel }
+      send, exchanges, restart, finishDraft, expiryLabel, attachmentId, taskStatus, canConfirmDraft,
+      latestTaskUnavailable, openParse, refreshTask, useTextParse }
   },
   template: `
     <dialog class="zh-assist" ref="dialog" @cancel.prevent="!changingDraft && $emit('close')"
@@ -129,16 +232,23 @@ export default {
         <p v-if="busy || changingDraft" role="status">正在处理…</p>
         <p v-if="error" class="zh-failure" role="alert">{{error}}</p>
         <template v-if="mode==='parse'">
-          <p v-if="result?.draft_id">解析结果保留至 {{expiryLabel(result.expires_at)}}。确认后将保存为在线简历。</p>
+          <p v-if="taskStatus && !error" role="status">{{taskStatus}}</p>
+          <p v-if="result && canConfirmDraft">解析结果保留至 {{expiryLabel(result.expires_at)}}。确认后将保存为在线简历。</p>
           <p v-else-if="result?.draft_storage_unavailable">暂时无法保存解析草稿，请在关闭前将结果带入简历编辑器。</p>
-          <label for="zh-draft">{{result ? '核对并修改草稿' : '粘贴简历文字'}}</label>
-          <textarea v-model="draft" id="zh-draft" rows="7" maxlength="12000" :disabled="busy || changingDraft"></textarea>
-          <button v-if="!result" class="zh-main" :disabled="busy || (!fileId && !draft.trim())" @click="send()">解析简历</button>
-          <template v-else-if="result.draft_id">
+          <template v-if="result || (!attachmentId && !latestTaskUnavailable)">
+            <label for="zh-draft">{{result ? '核对并修改草稿' : '粘贴简历文字'}}</label>
+            <textarea v-model="draft" id="zh-draft" rows="7" maxlength="12000" :disabled="busy || changingDraft"></textarea>
+          </template>
+          <button v-if="latestTaskUnavailable" class="zh-main" :disabled="busy" @click="openParse">重新查询附件解析任务</button>
+          <button v-else-if="taskStatus && error" class="zh-main" @click="refreshTask">继续查询</button>
+          <button v-else-if="!result && !taskStatus" class="zh-main" :disabled="busy || (!attachmentId && !draft.trim())" @click="send()">{{attachmentId ? (error ? '重试附件解析' : '解析附件') : '解析简历'}}</button>
+          <template v-else-if="result && canConfirmDraft">
             <button class="zh-main" :disabled="changingDraft || !draft.trim()" @click="finishDraft(true)">确认保存到在线简历</button>
             <button type="button" :disabled="changingDraft" @click="finishDraft(false)">丢弃草稿</button>
           </template>
-          <button v-else class="zh-main" :disabled="!draft.trim()" @click="$emit('draft',draft);$emit('close')">带入简历编辑器</button>
+          <button v-else-if="result" class="zh-main" :disabled="!draft.trim()" @click="$emit('draft',draft);$emit('close')">带入简历编辑器</button>
+          <button v-if="!fileId && (latestTaskUnavailable || attachmentId)"
+            type="button" :disabled="busy || changingDraft" @click="useTextParse">粘贴文字解析</button>
         </template>
         <form v-if="mode==='chat'||result?.next" @submit.prevent="send(answer)">
           <textarea v-model="answer" rows="3" :placeholder="mode==='chat'?'输入求职问题':'输入你的回答'" maxlength="1500" required></textarea>

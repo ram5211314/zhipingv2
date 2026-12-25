@@ -14,8 +14,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import static cn.zhiping.ApiSupport.*;
@@ -23,21 +21,18 @@ import static cn.zhiping.ApiSupport.*;
 @RestController
 @RequestMapping(path = "/api", headers = "X-Zhiping-Request=web")
 class ResumeFilesApi {
-    private static final long MAX_FILE_SIZE = 10 * 1024 * 1024;
-    private static final long MAX_ACCOUNT_STORAGE = 50 * 1024 * 1024;
     private final RecruitmentApi recruitment;
-    private final ApiSupport store;
+    private final ResumeStorage storage;
 
-    ResumeFilesApi(RecruitmentApi recruitment, ApiSupport store) {
+    ResumeFilesApi(RecruitmentApi recruitment, ResumeStorage storage) {
         this.recruitment = recruitment;
-        this.store = store;
+        this.storage = storage;
     }
 
     @PostMapping(path = "/files", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     Map<String, Object> upload(@RequestParam("file") MultipartFile file, HttpServletRequest request) throws IOException {
         var user = recruitment.role(request, "CANDIDATE");
-        if (file.isEmpty() || file.getSize() > MAX_FILE_SIZE) {
+        if (file.isEmpty() || file.getSize() > ResumeStorage.MAX_FILE_SIZE) {
             throw fail(HttpStatus.BAD_REQUEST, "请选择 10 MB 以内的非空简历附件");
         }
         String name = required(file.getOriginalFilename(), 200, "文件名")
@@ -45,51 +40,33 @@ class ResumeFilesApi {
         required(name, 200, "文件名");
         byte[] data = file.getBytes();
         String contentType = fileType(name, data);
-        store.one("select id from accounts where id=? for update", user.id());
-        var storage = store.db.queryForObject("""
-                select coalesce(sum(size),0) from resume_files where candidate_id=?
-                """, Long.class, user.id());
-        if (storage + data.length > MAX_ACCOUNT_STORAGE) {
-            throw fail(HttpStatus.CONFLICT, "附件总容量超过 50 MB");
-        }
-        long id = store.insert("insert into resume_files (candidate_id,name,content_type,size,data) values (?,?,?,?,?)",
-                user.id(), name, contentType, data.length, data);
+        long id = storage.save(user.id(), name, contentType, data);
         return Map.of("ok", true, "id", id, "name", name, "size", data.length);
     }
 
     @GetMapping("/files/{id}")
     ResponseEntity<byte[]> download(@PathVariable long id, HttpServletRequest request) {
         var user = recruitment.role(request, "CANDIDATE");
-        return file("""
-                select f.name,f.content_type,f.data from resume_files f where f.id=? and f.candidate_id=?
-                """, id, user.id());
+        return file(storage.owned(id, user.id()));
     }
 
     @GetMapping("/applications/{id}/file")
     ResponseEntity<byte[]> applicationFile(@PathVariable long id, HttpServletRequest request) {
         var account = recruitment.user(request);
-        String sql = """
-                select f.name,f.content_type,f.data from applications a join resume_files f on f.id=a.resume_file_id
-                join jobs j on j.id=a.job_id where a.id=? and
-                """;
         if ("RECRUITER".equals(account.role())) {
-            recruitment.role(request, "RECRUITER");
-            return file(sql + " j.company_id=?", id, account.companyId());
+            var recruiter = recruitment.role(request, "RECRUITER");
+            return file(storage.recruiterApplication(id, recruiter.companyId()));
         }
         RecruitmentApi.requireRole(account, "CANDIDATE");
-        return file(sql + " a.candidate_id=?", id, account.id());
+        return file(storage.candidateApplication(id, account.id()));
     }
 
-    private ResponseEntity<byte[]> file(String sql, Object... args) {
-        var rows = store.db.query(sql, (row, n) -> new Download(row.getString("name"), row.getString("content_type"),
-                row.getBytes("data")), args);
-        if (rows.isEmpty()) throw fail(HttpStatus.NOT_FOUND, "找不到该简历附件");
-        var file = rows.getFirst();
+    private ResponseEntity<byte[]> file(ResumeStorage.Attachment file) {
         String disposition = ContentDisposition.attachment().filename(file.name(), StandardCharsets.UTF_8).build().toString();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
                 .header("X-Content-Type-Options", "nosniff")
-                .contentType(MediaType.parseMediaType(file.type())).body(file.data());
+                .contentType(MediaType.parseMediaType(file.type())).body(file.bytes());
     }
 
     private String fileType(String name, byte[] data) {
@@ -117,6 +94,4 @@ class ResumeFilesApi {
     private boolean startsWith(byte[] data, byte[] prefix) {
         return data.length >= prefix.length && Arrays.equals(data, 0, prefix.length, prefix, 0, prefix.length);
     }
-
-    private record Download(String name, String type, byte[] data) {}
 }

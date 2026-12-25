@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -25,12 +26,17 @@ import org.springframework.web.server.ResponseStatusException;
 class AiApi {
     private final RecruitmentApi accounts;
     private final ApiSupport data;
+    private final ResumeStorage files;
+    private final ObjectProvider<ParseTasks> tasks;
     private final RestClient client;
     private final TransactionTemplate transactions;
 
-    AiApi(RecruitmentApi accounts, ApiSupport data, PlatformTransactionManager manager) {
+    AiApi(RecruitmentApi accounts, ApiSupport data, ResumeStorage files, ObjectProvider<ParseTasks> tasks,
+          PlatformTransactionManager manager) {
         this.accounts = accounts;
         this.data = data;
+        this.files = files;
+        this.tasks = tasks;
         transactions = new TransactionTemplate(manager);
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
         var factory = new JdkClientHttpRequestFactory(http);
@@ -109,6 +115,64 @@ class AiApi {
         throw ApiSupport.fail(HttpStatus.SERVICE_UNAVAILABLE, "暂时无法访问解析草稿，请稍后重试");
     }
 
+    @PostMapping(path = "/parse/tasks", consumes = "application/json")
+    ResponseEntity<Map<String, Object>> submitParse(@RequestBody Map<String, Object> input, HttpServletRequest request) {
+        long owner = accounts.role(request, "CANDIDATE").id();
+        var task = parseTasks().submit(owner, ApiSupport.id(input.get("file_id")));
+        return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(task);
+    }
+
+    @GetMapping("/parse/tasks/{id}")
+    ResponseEntity<Map<String, Object>> readParse(@PathVariable String id, HttpServletRequest request) {
+        long owner = accounts.role(request, "CANDIDATE").id();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(parseTasks().read(owner, id));
+    }
+
+    @GetMapping("/parse/tasks/latest")
+    ResponseEntity<Map<String, Object>> latestParse(@RequestParam(name = "file_id", required = false) String fileId,
+                                                     HttpServletRequest request) {
+        long owner = accounts.role(request, "CANDIDATE").id();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(parseTasks().latest(owner, fileId == null ? null : ApiSupport.id(fileId)));
+    }
+
+    @PostMapping(path = "/parse/tasks/{id}/confirm", consumes = "application/json")
+    ResponseEntity<Map<String, Object>> confirmParse(@PathVariable String id, @RequestBody Map<String, Object> input,
+                                                       HttpServletRequest request) {
+        long owner = accounts.role(request, "CANDIDATE").id();
+        String content = ApiSupport.required(input.get("content"), 12000, "简历");
+        var saved = parseTasks().confirm(owner, id,
+                version -> accounts.saveResume(new RecruitmentApi.Resume(content, version), request));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(saved);
+    }
+
+    @DeleteMapping("/parse/tasks/{id}")
+    Map<String, Boolean> discardParse(@PathVariable String id, HttpServletRequest request) {
+        long owner = accounts.role(request, "CANDIDATE").id();
+        parseTasks().discard(owner, id);
+        return Map.of("deleted", true);
+    }
+
+    private ParseTasks parseTasks() {
+        var service = tasks.getIfAvailable();
+        if (service == null) throw ApiSupport.fail(HttpStatus.NOT_IMPLEMENTED, "异步解析未启用");
+        return service;
+    }
+
+    JsonNode parseUploaded(ParseTasks.Work work) {
+        var result = requestAnalysis(Map.of("mode", "parse", "version", work.baseVersion(), "local_only", true,
+                "file", filePayload(work.owner(), work.fileId())));
+        if (result == null || !result.isObject() || !result.path("draft").isTextual()) {
+            throw ApiSupport.fail(HttpStatus.BAD_GATEWAY, "分析暂时不可用，请稍后重试");
+        }
+        return result;
+    }
+
+    private Map<String, Object> filePayload(long owner, long fileId) {
+        var file = files.owned(fileId, owner);
+        return Map.of("name", file.name(), "data", file.bytes());
+    }
+
     @PostMapping(path = "/{mode}", consumes = "application/json")
     JsonNode analyze(@PathVariable String mode, @RequestBody Map<String, Object> input,
                      HttpServletRequest request) {
@@ -121,12 +185,7 @@ class AiApi {
                 payload.put("owner_id", owner);
                 payload.put("version", accounts.resume(request).get("version"));
                 if (input.get("file_id") != null) {
-                    var file = data.db.query("""
-                            select name, data from resume_files where id = ? and candidate_id = ?
-                            """, (row, i) -> Map.of("name", row.getString(1), "data", row.getBytes(2)),
-                            ApiSupport.id(input.get("file_id")), owner);
-                    if (file.isEmpty()) throw ApiSupport.fail(HttpStatus.NOT_FOUND, "找不到附件");
-                    payload.put("file", file.getFirst());
+                    payload.put("file", filePayload(owner, ApiSupport.id(input.get("file_id"))));
                 } else {
                     payload.put("resume", ApiSupport.required(input.get("resume"), 12000, "简历内容"));
                 }
@@ -163,6 +222,10 @@ class AiApi {
                         """));
             }
         }
+        return requestAnalysis(payload);
+    }
+
+    private JsonNode requestAnalysis(Map<String, Object> payload) {
         try {
             return client.post().uri("/analyze").body(payload).retrieve().body(JsonNode.class);
         } catch (RestClientResponseException ex) {

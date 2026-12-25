@@ -122,6 +122,7 @@ class Input(BaseModel):
     job: dict[str, str] = Field(default_factory=dict)
     version: int | None = Field(None, ge=0)
     owner_id: int | None = Field(None, gt=0)
+    local_only: bool = False
     turn: int = Field(0, ge=0, le=3)
     applications: list[dict] = Field(default_factory=list, max_length=20)
     jobs: list[dict] = Field(default_factory=list, max_length=40)
@@ -285,7 +286,8 @@ def analyze(data: Input):
     else:
         result = practice(data)
     result["source"] = "本地规则分析" if data.mode != "chat" else "本人可见记录 · 只读"
-    optional_coaching(data, result)
+    if not data.local_only:
+        optional_coaching(data, result)
     if data.mode == "parse" and data.owner_id is not None and data.version is not None:
         store_draft(data, result, requested_at)
     return result

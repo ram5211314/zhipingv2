@@ -113,6 +113,34 @@ create table if not exists resume_files (
 );
 alter table applications add column if not exists resume_file_id bigint references resume_files(id);
 
+create table if not exists resume_file_objects (
+    file_id bigint primary key references resume_files(id),
+    object_key varchar(200) not null unique
+);
+
+create table if not exists resume_parse_tasks (
+    id varchar(32) primary key,
+    candidate_id bigint not null references accounts(id),
+    file_id bigint not null references resume_files(id),
+    base_version bigint not null,
+    status varchar(16) not null,
+    attempts int not null default 0,
+    available_at bigint not null,
+    created_at bigint not null,
+    published_at bigint,
+    publish_token varchar(32),
+    publish_lease_until bigint,
+    run_token varchar(32),
+    run_lease_until bigint,
+    expires_at bigint,
+    result_json clob,
+    error_message varchar(255)
+);
+create index if not exists parse_tasks_queue on resume_parse_tasks(status, available_at);
+create index if not exists parse_tasks_runs on resume_parse_tasks(status, run_lease_until);
+create index if not exists parse_tasks_expiry on resume_parse_tasks(status, expires_at);
+create index if not exists parse_tasks_candidate on resume_parse_tasks(candidate_id, created_at);
+
 create table if not exists candidate_jobs (
     candidate_id bigint not null references accounts(id),
     job_id bigint not null references jobs(id),
