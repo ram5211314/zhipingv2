@@ -14,12 +14,15 @@ on:
       - ai/**
       - analytics/**
       - tests/docker-smoke.py
+      - tests/search-smoke.py
 permissions:
   contents: read
 jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      COMPOSE_FILE: compose.yaml:compose.search.yaml
     steps:
       - uses: actions/checkout@v6
         with:
@@ -35,12 +38,14 @@ jobs:
           docker compose down
           docker compose up -d --no-build --pull never --wait --wait-timeout 240
           python3 tests/docker-smoke.py verify
+      - name: Check search, index updates, outage and recovery
+        run: python3 tests/search-smoke.py
       - name: Collect diagnostics
         if: failure()
         run: |
           docker compose ps -a
-          docker compose logs --tail=75 gateway server ai
-      - name: Save seven images and installation scripts
+          docker compose logs --tail=75 gateway server ai search
+      - name: Save base and search images and installation scripts
         run: bash deploy/export.sh
       - uses: actions/upload-artifact@v6
         with:

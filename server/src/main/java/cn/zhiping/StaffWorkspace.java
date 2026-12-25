@@ -19,11 +19,13 @@ class StaffWorkspace {
     private final RecruitmentApi recruitment;
     private final ApiSupport store;
     private final AdminAnalytics analytics;
+    private final JobIndexSync jobIndexSync;
 
-    StaffWorkspace(RecruitmentApi recruitment, ApiSupport store, AdminAnalytics analytics) {
+    StaffWorkspace(RecruitmentApi recruitment, ApiSupport store, AdminAnalytics analytics, JobIndexSync jobIndexSync) {
         this.recruitment = recruitment;
         this.store = store;
         this.analytics = analytics;
+        this.jobIndexSync = jobIndexSync;
     }
 
     void recruiterWorkspace(RecruitmentApi.User account, Map<String, Object> result) {
@@ -129,6 +131,7 @@ class StaffWorkspace {
                         update jobs set status=?, review_note=case when ?='PENDING' then '' else review_note end,
                             updated_at=current_timestamp where id=?
                         """, status, status, id);
+                jobIndexSync.enqueue(id);
                 store.audit(account.id(), "更新职位状态：" + status, id);
                 return ok(id);
             }
@@ -223,8 +226,11 @@ class StaffWorkspace {
                 String status = options(body.get("status"), COMPANY_STATUSES, "企业状态");
                 String reason = status.equals("ACTIVE") || status.equals("PENDING")
                         ? optional(body.get("reason"), 500, "认证意见") : required(body.get("reason"), 500, "处置原因");
-                store.one("select id from companies where id=? for update", id);
+                var company = store.one("select status from companies where id=? for update", id);
                 store.db.update("update companies set status=?,reason=? where id=?", status, reason, id);
+                if ("ACTIVE".equals(status) != "ACTIVE".equals(company.get("status"))) {
+                    jobIndexSync.enqueueCompany(id);
+                }
                 store.audit(account.id(), "更新企业状态：" + status, id);
                 return ok(id);
             }

@@ -257,3 +257,18 @@ create table if not exists organization_guard (
 ) engine=InnoDB default charset=utf8mb4;
 
 insert ignore into organization_guard (id) values (1);
+
+create table if not exists job_index_tasks (
+    job_id bigint primary key,
+    revision bigint not null default 1,
+    attempts integer not null default 0,
+    next_attempt_at timestamp not null default current_timestamp,
+    last_error varchar(160),
+    index job_index_tasks_due (next_attempt_at, job_id)
+) engine=InnoDB default charset=utf8mb4;
+
+create table if not exists job_index_guard (
+    id bigint primary key
+) engine=InnoDB default charset=utf8mb4;
+
+insert ignore into job_index_guard (id) values (1);

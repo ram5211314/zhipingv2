@@ -35,15 +35,19 @@ class RecruitmentApi {
     private final JdbcTemplate db;
     private final BCryptPasswordEncoder encoder;
     private final ApiSupport store;
+    private final JobSearch jobSearch;
+    private final JobIndexSync jobIndexSync;
     private final String dummyHash;
     private final java.util.Optional<LoginLimit> limit;
 
     RecruitmentApi(JdbcTemplate db, BCryptPasswordEncoder encoder, ApiSupport store,
-                   java.util.Optional<LoginLimit> limit) {
+                   java.util.Optional<LoginLimit> limit, JobSearch jobSearch, JobIndexSync jobIndexSync) {
         this.limit = limit;
         this.db = db;
         this.encoder = encoder;
         this.store = store;
+        this.jobSearch = jobSearch;
+        this.jobIndexSync = jobIndexSync;
         this.dummyHash = encoder.encode("no-account");
     }
 
@@ -107,6 +111,19 @@ class RecruitmentApi {
                 """, term, term, city, city, experience, experience, education, education, district, district,
                 category, category, channel, channel, companyId == null ? 0L : companyId,
                 companyId == null ? 0L : companyId);
+    }
+
+    @GetMapping("/jobs/search")
+    JobSearch.Result searchJobs(@RequestParam(defaultValue = "") String q,
+                               @RequestParam(defaultValue = "") String city,
+                               @RequestParam(defaultValue = "") String experience,
+                               @RequestParam(defaultValue = "") String education,
+                               @RequestParam(defaultValue = "") String district,
+                               @RequestParam(defaultValue = "") String category,
+                               @RequestParam(defaultValue = "") String channel,
+                               @RequestParam(name = "company_id", required = false) Long companyId) {
+        return jobSearch.search(optional(q, 160, "搜索词"),
+                new JobSearch.Filters(city, experience, education, district, category, channel, companyId));
     }
 
     @GetMapping("/jobs/{id}")
@@ -252,6 +269,7 @@ class RecruitmentApi {
                     updated_at=current_timestamp where id=?
                 """, args);
         store.audit(account.id(), "编辑职位并提交复审", id);
+        jobIndexSync.enqueue(id);
         return ok(id);
     }
 
@@ -360,6 +378,7 @@ class RecruitmentApi {
             throw fail(HttpStatus.CONFLICT, "该职位已审核或状态已更新");
         }
         store.audit(account.id(), "审核职位：" + status, id);
+        jobIndexSync.enqueue(id);
         store.notifyCompany(((Number) job.get("company_id")).longValue(),
                 "「" + job.get("title") + "」已审核，详情可在职位管理中查看");
         return Map.of("status", status);

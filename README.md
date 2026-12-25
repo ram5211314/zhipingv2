@@ -52,6 +52,12 @@ python start.py
 
 构建后在仓库根目录运行 `node tests/workflow.mjs`。脚本启动单独的 Java 进程，用随机端口和临时内存库检查简历版本、重复投递、企业隔离、面试冲突、附件授权、职位审核和禁用账号。退出时关闭测试服务，演示数据不受影响。
 
+## 职位搜索
+
+电脑端和 H5 共用关键词查询。多个词可用空格分隔，例如 `frontend React`。推荐排序优先展示职位名称命中的岗位，可继续按城市、学历和招聘类型筛选。
+
+Windows 默认直接查业务库。Linux 可运行 `bash deploy/start.sh --search`，启用单节点 Elasticsearch。审核、编辑、关闭和企业状态变更会在同一数据库事务中记录同步任务。索引只用于找候选职位，返回结果前会从业务库复核当前状态。搜索节点无法响应时，接口切回业务库。
+
 ## 数据与权限
 
 默认使用 H2 文件库，启动时补齐演示数据。也可以单独创建空的 MySQL 8 库，使用只对该库有建表和读写权限的账号，配置环境变量 `SPRING_PROFILES_ACTIVE=mysql`、`ZHIPING_MYSQL_URL`、`ZHIPING_MYSQL_USER`、`ZHIPING_MYSQL_PASSWORD`。连接地址示例为 `jdbc:mysql://127.0.0.1:3306/zhiping?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai`。两种配置各用独立数据库。

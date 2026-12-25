@@ -51,7 +51,7 @@
               </select><ico name="down" :size="17" />
             </label>
             <ico name="search" :size="25" />
-            <input v-model="filters.q" aria-label="搜索职位、公司或关键词" placeholder="搜索职位、公司或关键词">
+            <input v-model="filters.q" maxlength="160" aria-label="搜索职位、公司或关键词" placeholder="搜索职位、公司或关键词">
             <button type="submit" class="c-primary">搜索</button>
           </form>
           <button class="c-btn c-outline c-map-button" type="button" @click="openMap"><ico name="map" :size="26" /> 地图找工作</button>
@@ -104,7 +104,7 @@
             <section class="c-search-area c-search-compact">
               <div class="c-search-row">
                 <form class="c-search" @submit.prevent="search()">
-                  <ico name="search" :size="24" /><input v-model="filters.q" aria-label="搜索职位、公司或关键词" placeholder="搜索职位、公司"><button type="submit" class="c-primary">搜索</button>
+                  <ico name="search" :size="24" /><input v-model="filters.q" maxlength="160" aria-label="搜索职位、公司或关键词" placeholder="搜索职位、公司或关键词"><button type="submit" class="c-primary">搜索</button>
                 </form>
                 <button class="c-btn c-outline c-map-button" type="button" @click="openMap"><ico name="map" :size="23" /> 地图找工作</button>
               </div>
@@ -134,9 +134,11 @@
     </template>
 
     <div v-if="page === 'job' || page === 'jobs'" class="c-detail-layout" :class="{ 'c-split-layout': page === 'jobs' }">
-      <aside v-if="page === 'jobs'" class="c-split-list">
-        <div class="c-list-count c-row"><span><strong>{{ filteredJobs.length }}</strong> 个职位</span><select v-model="jobSort" aria-label="职位排序"><option value="recommend">推荐排序</option><option value="latest">最新发布</option><option value="salary">薪资从高到低</option></select></div>
-        <div v-if="!filteredJobs.length" class="c-panel c-empty"><ico name="search" :size="31" /><p>暂无符合条件的职位</p><button type="button" class="c-link" @click="clearFilters">清空筛选</button></div>
+      <aside v-if="page === 'jobs'" ref="splitList" class="c-split-list" aria-label="职位列表">
+        <div class="c-list-count c-row"><span role="status"><template v-if="jobListStatus === 'ready'"><strong>{{ filteredJobs.length }}</strong> 个职位</template><template v-else>职位列表</template></span><select v-model="jobSort" aria-label="职位排序"><option value="recommend">推荐排序</option><option value="latest">最新发布</option><option value="salary">薪资从高到低</option></select></div>
+        <div v-if="jobListStatus === 'loading'" class="c-panel c-empty c-job-list-state" role="status"><span class="c-job-list-spinner" aria-hidden="true"></span><p>正在查找职位…</p></div>
+        <div v-else-if="jobListStatus === 'error'" class="c-panel c-empty c-job-list-state"><ico name="search" :size="31" /><p role="alert">职位加载失败，请稍后重试。</p><button type="button" class="c-btn c-outline" @click="retryJobList">重试</button></div>
+        <div v-else-if="!filteredJobs.length" class="c-panel c-empty c-job-list-state"><ico name="search" :size="31" /><p>暂无符合条件的职位</p><button type="button" class="c-link" @click="clearFilters">清空筛选</button></div>
         <article v-for="row in filteredJobs" :key="row.id" class="c-split-result c-panel" :class="{ active: sameId(splitJob?.id, row.id) }">
           <button type="button" @click="selectSplit(row)">
             <span class="c-row"><strong>{{ row.title }}</strong><b class="c-salary">{{ row.salary }}</b></span>

@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+case "${1:-}" in
+  --search) export COMPOSE_FILE=compose.yaml:compose.search.yaml ;;
+  "") ;;
+  *) echo '使用 bash deploy/start.sh 或 bash deploy/start.sh --search' >&2; exit 1 ;;
+esac
 docker compose version
 docker info >/dev/null
 umask 077
@@ -30,6 +35,10 @@ if [[ -f images.tar.gz ]]; then
 else
   docker compose -f compose.yaml -f compose.build.yaml --parallel 1 build
   docker compose pull db redis mongo
+fi
+if [[ "${COMPOSE_FILE:-}" == *compose.search.yaml* ]]; then
+  docker compose pull --policy missing search
+  docker compose up -d --no-build --pull never --wait --wait-timeout 240 search
 fi
 # Only grant access to the columns used in aggregate queries, once the schema exists.
 docker compose up --no-build --pull never -d --wait --wait-timeout 240 server

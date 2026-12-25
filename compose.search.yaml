@@ -1,0 +1,36 @@
+services:
+  server:
+    environment:
+      ZHIPING_SEARCH_URL: http://search:9200
+    networks:
+      - catalog
+  search:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.4
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      xpack.ml.enabled: "false"
+      ingest.geoip.downloader.enabled: "false"
+      node.store.allow_mmap: "false"
+      ES_JAVA_OPTS: "-Xms384m -Xmx384m -XX:ActiveProcessorCount=2"
+    mem_limit: 1152m
+    volumes:
+      - search-data:/usr/share/elasticsearch/data
+    networks: [catalog]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' | grep -Eq '\"status\":\"(yellow|green)\"'"]
+      interval: 8s
+      timeout: 7s
+      start_period: 50s
+      retries: 12
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+networks:
+  catalog:
+    internal: true
+volumes:
+  search-data: {}

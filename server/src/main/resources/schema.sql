@@ -210,3 +210,14 @@ create table if not exists demo_migrations (
 alter table fair_members add column if not exists joined_at timestamp not null default current_timestamp;
 create table if not exists organization_guard (id bigint primary key);
 merge into organization_guard (id) key(id) values (1);
+
+create table if not exists job_index_tasks (
+    job_id bigint primary key,
+    revision bigint not null default 1,
+    attempts integer not null default 0,
+    next_attempt_at timestamp not null default current_timestamp,
+    last_error varchar(160)
+);
+create index if not exists job_index_tasks_due on job_index_tasks (next_attempt_at, job_id);
+create table if not exists job_index_guard (id bigint primary key);
+merge into job_index_guard (id) key(id) values (1);

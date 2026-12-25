@@ -73,6 +73,11 @@ createApp({
     const initialized = ref(false)
     const workspace = ref(initialWorkspace())
     const jobs = ref([])
+    const catalogStatus = ref('loading')
+    const submittedQuery = ref('')
+    const searchJobs = ref([])
+    const searchStatus = ref('idle')
+    const splitList = ref(null)
     const directJob = ref(null)
     const applications = ref([])
     const selectedId = ref(null)
@@ -132,6 +137,9 @@ createApp({
     let previousHash = location.hash
     let routeRun = 0
     let workspaceRun = 0
+    let searchRun = 0
+    let catalogRequest
+    let splitScrollTop = 0
     let toastTimer
     let interval
     let dialogTrigger
@@ -144,12 +152,15 @@ createApp({
       const id = page.value === 'chat' ? route.value.id : selectedId.value
       return jobs.value.find(row => sameId(row.id, id))
     })
-    const cities = computed(() => [...new Set(['杭州', '上海', '北京', '深圳', city.value, ...jobs.value.map(j => j.city).filter(Boolean)])])
+    const filterJobRows = computed(() => submittedQuery.value && searchStatus.value === 'ready'
+      ? [...jobs.value, ...searchJobs.value]
+      : jobs.value)
+    const cities = computed(() => [...new Set(['杭州', '上海', '北京', '深圳', city.value, ...filterJobRows.value.map(j => j.city).filter(Boolean)])])
     const filterOptions = computed(() => [
-      ['city', '城市', cities.value], ['district', '区县', [...new Set(jobs.value.filter(j => !filters.city || j.city === filters.city).map(j => j.district).filter(Boolean))]],
+      ['city', '城市', cities.value], ['district', '区县', [...new Set(filterJobRows.value.filter(j => !filters.city || j.city === filters.city).map(j => j.district).filter(Boolean))]],
       ['salaryMin', '薪资待遇', ['10K 及以上', '15K 及以上', '20K 及以上', '25K 及以上', '30K 及以上']],
-      ['experience', '工作经验', [...new Set(jobs.value.map(j => j.experience).filter(Boolean))]],
-      ['education', '学历要求', [...new Set(jobs.value.map(j => j.education).filter(Boolean))]],
+      ['experience', '工作经验', [...new Set(filterJobRows.value.map(j => j.experience).filter(Boolean))]],
+      ['education', '学历要求', [...new Set(filterJobRows.value.map(j => j.education).filter(Boolean))]],
       ['industry', '公司行业', [...new Set(companies.value.map(c => c.industry).filter(Boolean))]],
       ['size', '公司规模', [...new Set(companies.value.map(c => c.size).filter(Boolean))]],
       ['channel', '招聘类型', ['社会招聘', '校园招聘', '海外招聘']],
@@ -178,20 +189,16 @@ createApp({
       company: company.value?.address,
     })[page.value] || '' : '')
     const salaryFloor = row => Number(String(row.salary || '').match(/\d+(\.\d+)?/)?.[0] || 0)
+    const jobListStatus = computed(() => submittedQuery.value ? searchStatus.value : catalogStatus.value)
     const filteredJobs = computed(() => {
-      const q = filters.q.trim().toLowerCase()
-      // The Java hot search should not include JavaScript-only openings.
-      const matches = value => q === 'java'
-        ? /(?:^|[^a-z])java(?![a-z])/i.test(value || '')
-        : String(value || '').toLowerCase().includes(q)
+      if (jobListStatus.value !== 'ready') return []
+      const source = submittedQuery.value ? searchJobs.value : jobs.value
       const directFilters = ['city', 'district', 'experience', 'education', 'category', 'channel', 'industry']
       const sizes = new Map(companies.value.map(item => [Number(item.id), item.size]))
-      const rows = jobs.value.filter(j =>
-        (!q || [j.title, j.company, j.skills, j.description].some(matches)) &&
+      const rows = source.filter(j =>
         directFilters.every(key => !filters[key] || filters[key] === j[key]) &&
         (!filters.salaryMin || salaryFloor(j) >= parseInt(filters.salaryMin, 10)) &&
         (!filters.size || sizes.get(Number(j.company_id)) === filters.size))
-      if (q && jobSort.value === 'recommend') rows.sort((a, b) => Number(matches(b.title)) - Number(matches(a.title)))
       if (jobSort.value === 'latest') rows.sort((a, b) => String(b.created_at || b.updated_at).localeCompare(String(a.created_at || a.updated_at)) || b.id - a.id)
       if (jobSort.value === 'salary') rows.sort((a, b) => salaryFloor(b) - salaryFloor(a))
       return rows
@@ -280,6 +287,7 @@ createApp({
     const previousPages = new Set()
 
     function routeChanged() {
+      if (splitList.value) splitScrollTop = splitList.value.scrollTop
       if (!previousHash.startsWith('#/recruiter') && !previousHash.startsWith('#/admin')) {
         scrollPositions.set(previousHash || '#/', window.scrollY)
         previousPages.add(location.hash)
@@ -291,7 +299,10 @@ createApp({
       if (dialog.value !== 'login') dialog.value = null
       aiMode.value = ''
       const target = scrollPositions.get(location.hash || '#/') || 0
-      nextTick(() => window.scrollTo(0, target))
+      nextTick(() => {
+        window.scrollTo(0, target)
+        if (splitList.value) splitList.value.scrollTop = splitScrollTop
+      })
       if (initialized.value) loadRoute()
     }
 
@@ -309,8 +320,38 @@ createApp({
       }
     }
 
-    async function loadJobs() {
-      jobs.value = await api('/jobs')
+    function loadJobs() {
+      if (catalogRequest) return catalogRequest
+      if (catalogStatus.value !== 'ready') catalogStatus.value = 'loading'
+      catalogRequest = api('/jobs').then(rows => {
+        if (!Array.isArray(rows)) throw new Error('无法读取职位列表')
+        jobs.value = rows
+        catalogStatus.value = 'ready'
+      }).catch(err => {
+        if (catalogStatus.value !== 'ready') catalogStatus.value = 'error'
+        throw err
+      }).finally(() => { catalogRequest = null })
+      return catalogRequest
+    }
+
+    async function loadSearchJobs() {
+      const term = submittedQuery.value
+      const token = ++searchRun
+      searchStatus.value = 'loading'
+      try {
+        const result = await api('/jobs/search?' + new URLSearchParams({ q: term }))
+        if (token !== searchRun) return
+        if (!Array.isArray(result?.items)) throw new Error('无法读取搜索结果')
+        searchJobs.value = result.items
+        searchStatus.value = 'ready'
+      } catch {
+        if (token === searchRun) searchStatus.value = 'error'
+      }
+    }
+
+    function retryJobList() {
+      if (submittedQuery.value) return loadSearchJobs()
+      return loadJobs().catch(() => {})
     }
 
     async function refreshPrivate() {
@@ -337,7 +378,11 @@ createApp({
           directJob.value = data
           if (user.value) actionQuiet('history', { id })
         }
-        if (['jobs', 'companies', 'company', 'campus', 'overseas'].includes(page.value)) await loadJobs()
+        if (page.value === 'jobs') {
+          if (!submittedQuery.value && initialized.value) await loadJobs().catch(() => {})
+          return
+        }
+        if (['companies', 'company', 'campus', 'overseas'].includes(page.value)) await loadJobs()
         if (page.value === 'company') companyPageTab.value = 'intro'
         if (privatePages.has(page.value) && !user.value) return
         if (page.value === 'resume') await loadResume()
@@ -422,11 +467,11 @@ createApp({
     })
 
     watch([filteredJobs, page], () => {
-      if (page.value === 'jobs' && !filteredJobs.value.some(j => sameId(j.id, selectedId.value))) selectedId.value = filteredJobs.value[0]?.id || null
+      if (page.value === 'jobs' && jobListStatus.value === 'ready' && !filteredJobs.value.some(j => sameId(j.id, selectedId.value))) selectedId.value = filteredJobs.value[0]?.id || null
     })
 
     watch(() => filters.city, next => {
-      if (filters.district && !jobs.value.some(job => (!next || job.city === next) && job.district === filters.district)) filters.district = ''
+      if (filters.district && !filterJobRows.value.some(job => (!next || job.city === next) && job.district === filters.district)) filters.district = ''
     })
 
     watch(() => activeChat.value?.messages.length, () => {
@@ -449,17 +494,36 @@ createApp({
     }
 
     function search(term, category = '') {
-      selectedId.value = null
       intentActive.value = ''
       if (term !== undefined) filters.q = term
       if (category) filters.category = category
+      submitQuery()
       go('jobs')
     }
 
+    function submitQuery() {
+      const term = filters.q.trim()
+      if (submittedQuery.value !== term) {
+        submittedQuery.value = term
+        selectedId.value = null
+        splitScrollTop = 0
+        scrollPositions.set('#/jobs', 0)
+        if (splitList.value) splitList.value.scrollTop = 0
+        if (page.value === 'jobs') window.scrollTo(0, 0)
+      }
+      if (term) {
+        loadSearchJobs()
+      } else {
+        searchRun++
+        searchJobs.value = []
+        searchStatus.value = 'idle'
+      }
+    }
+
     function selectSplit(row) {
+      selectedId.value = row.id
       if (innerWidth <= 760) go('job', row.id)
       else {
-        selectedId.value = row.id
         if (user.value) actionQuiet('history', { id: row.id })
       }
     }
@@ -468,6 +532,7 @@ createApp({
       Object.assign(filters, blankFilters())
       intentActive.value = ''
       jobSort.value = 'recommend'
+      submitQuery()
     }
 
     function selectIntent(term) {
@@ -475,6 +540,7 @@ createApp({
       filters.city = city.value
       filters.q = term
       intentActive.value = term
+      submitQuery()
     }
 
     function openIntent() {
@@ -863,7 +929,7 @@ createApp({
 
     return {
       route, page, title, user, initialized, staff, workspace, applications, jobs, currentJob, cities, city, filters, filterOptions, feed, banner, mapDistrict, mapDistricts, mapJobs, mapAddress, intents, intentActive, intentEdit, jobSort,
-      recommendations, filteredJobs, splitJob, companies, company, companyJobs, visibleCompanies, companyQuery, industry, companySize, companyCount, companyRegion, companyTab, companyPageTab,
+      recommendations, filteredJobs, splitJob, splitList, jobListStatus, retryJobList, companies, company, companyJobs, visibleCompanies, companyQuery, industry, companySize, companyCount, companyRegion, companyTab, companyPageTab,
       visibleChats, activeChat, chatJob, messageQuery, messageTab, messageSelected, messageText, unread, upcoming, appStage, appPeriod, expanded,
       resume, resumeTab, resumeParts, completion, resumeEdit, aiDraft, uploadInput, conversationEl, dialog, aiMode, aiJob, currentApplication, editingSection,
       previewText, previewObject, printing, sharedResume, applyJob, applyFile, applyReady, applicationReceipt, profileEdit, reportBody, login, busy, notice, error, loadError, menuOpen,

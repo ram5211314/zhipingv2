@@ -144,6 +144,10 @@ body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans
 .c-split-layout { display: grid; grid-template-columns: minmax(225px, 29%) minmax(0, 1fr); align-items: start; gap: 12px; }
 .c-list-count { padding: 9px 12px; background: white; border-radius: 8px 8px 0 0; color: #4e5a6e; border-bottom: 1px solid var(--line); }
 .c-split-list { max-height: calc(100vh - 175px); overflow: auto; scrollbar-width: thin; }
+.c-job-list-state { border-radius: 0 0 8px 8px; }
+.c-job-list-spinner { width: 26px; height: 26px; border: 2px solid #dbe6fc; border-top-color: var(--blue); border-radius: 50%; animation: c-job-list-spin 850ms linear infinite; }
+@keyframes c-job-list-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .c-job-list-spinner { animation: none; } }
 .c-split-result { border-radius: 0; border: 1px solid transparent; border-bottom-color: #eaf0f8; }
 .c-split-result.active { border-color: #6c8efc; background: #eaf1ff; border-radius: 6px; }
 .candidate-app .c-split-result button { padding: 13px 11px; text-align: left; width: 100%; display: grid; gap: 6px; }

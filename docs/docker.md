@@ -31,6 +31,12 @@ curl -fsS http://127.0.0.1:8090/ | head
 
 启动脚本会首次生成 .env，包含随机数据库密码和内部服务令牌。请保密、备份，不要上传仓库。端口冲突时只修改 .env 中的 WEB_PORT，再执行 docker compose up -d --no-build --pull never --wait。已有数据库卷不会因修改 .env 自动改密码。保留同一项目名 zhipingv2 和同一份 .env。
 
+## 启用 Elasticsearch
+
+在 Linux 上运行 `bash deploy/start.sh --search` 可启用职位索引。搜索容器只加入内部网络，端口不映射到宿主机。该模式增加 1152 MiB 容器内存上限，Windows 启动器继续使用数据库搜索。已有搜索镜像时直接复用，源码构建首次启用时还需能访问 Elastic 镜像仓库。
+
+使用 `docker compose -f compose.yaml -f compose.search.yaml ps` 查看状态。搜索节点停机时仍可从业务库检索。岗位变更积压在 MySQL，节点恢复后自动继续。索引可从业务库重建，备份仍以 MySQL 为准。
+
 ## 从个人电脑访问
 
 在自己电脑的终端运行下方命令，替换用户名和服务器地址。保持窗口打开，在浏览器访问 [本地转发入口](http://127.0.0.1:18090/)。如果改过 WEB_PORT，请把命令中最后一个端口也改掉。
@@ -72,4 +78,4 @@ bash deploy/start.sh
 
 ## 自行构建离线包
 
-在 Linux x86_64 上使用源码包运行 bash deploy/start.sh，验证页面后执行 bash deploy/export.sh。release 目录仅包含七个镜像、启动和备份脚本、Compose 配置及这份说明。导出镜像不会带走数据库和 .env。GitHub Actions 也会在构建成功并通过重建验证后提供相同结构的压缩包。
+在 Linux x86_64 上使用源码包运行 `bash deploy/start.sh`，验证页面后执行 `bash deploy/export.sh`。如需把 Elasticsearch 一并导出，请先完成启用，再执行 `COMPOSE_FILE=compose.yaml:compose.search.yaml bash deploy/export.sh`。release 目录包含镜像、启动和备份脚本及 Compose 配置。导出镜像不会带走数据库和 .env。GitHub Actions 在通过重建和搜索故障测试后提供包含 Elasticsearch 的压缩包。

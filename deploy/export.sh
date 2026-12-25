@@ -2,9 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p release/deploy release/docs
-cp compose.yaml release/
+cp compose.yaml compose.search.yaml release/
 cp deploy/start.sh deploy/backup.sh deploy/mongo-init.js release/deploy/
 cp docs/docker.md release/docs/
-docker save zhipingv2/gateway:local zhipingv2/server:local zhipingv2/ai:local zhipingv2/analytics:local mysql:8.4 redis:7.4-alpine mongo:8.0 | gzip -1 >release/images.tar.gz
+images=(zhipingv2/gateway:local zhipingv2/server:local zhipingv2/ai:local zhipingv2/analytics:local mysql:8.4 redis:7.4-alpine mongo:8.0)
+if [[ "${COMPOSE_FILE:-}" == *compose.search.yaml* ]]; then
+  images+=(docker.elastic.co/elasticsearch/elasticsearch:8.17.4)
+fi
+docker save "${images[@]}" | gzip -1 >release/images.tar.gz
 cd release
 sha256sum images.tar.gz >images.tar.gz.sha256

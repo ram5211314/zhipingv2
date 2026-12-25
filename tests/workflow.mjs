@@ -73,6 +73,16 @@ async function check(base) {
   const jobs = await get("/jobs");
   const campusJobs = await get("/jobs?channel="+encodeURIComponent("校园招聘"));
   assert.ok(jobs.length >= 15 && campusJobs.length >= 3);
+  const query = (text, rest = "") => get("/jobs/search?q=" + encodeURIComponent(text) + rest);
+  const java = await query("Java");
+  assert.equal(java.source, "database");
+  assert.ok(java.items.length > 0);
+  assert.ok(java.items.every(j => !j.title.startsWith("Web 前端")));
+  const cityKeyword = await query("杭州 Java");
+  assert.ok(cityKeyword.items.length > 0 && cityKeyword.items.every(j => j.city === "杭州"));
+  const front = await query("frontend React", "&city=" + encodeURIComponent("杭州"));
+  assert.ok(front.items.length > 0 && front.items.every(j => j.city === "杭州"));
+  assert.deepEqual((await query("zzunmatchedcode")).items, []);
   const qingheJob = jobs.find(j => j.title === "前端开发工程师");
   const xingheJob = jobs.find(j => j.title === "Java 开发工程师");
   const candidates = await Promise.all([C,Q,X,A].map(actor => post("/session",actor,{username:actor,password:"demo-zhire"})));
@@ -175,11 +185,13 @@ async function check(base) {
   await post("/recruiter/jobs",X,input,404);
   const created = await post("/recruiter/jobs",Q,input);
   await get("/jobs/"+created.id,undefined,404);
+  assert.deepEqual((await query("验收职位")).items, []);
   await patch("/admin/jobs/"+created.id,A,{status:"OPEN",note:""},400);
 
   await patch("/admin/jobs/"+created.id,A,{status:"OPEN",note:"通过"});
   await patch("/admin/jobs/"+created.id,A,{status:"OPEN",note:"重复"},409);
   assert.equal((await get("/jobs/"+created.id)).district,"西湖区");
+  assert.equal((await query("验收职位")).items[0]?.id, created.id);
   const a3 = await post("/jobs/"+created.id+"/applications",C,{file_id:uploaded.id});
   assert.equal(await request("/applications/"+a3.id+"/file",{actor:Q,raw:true}),"附件简历演示");
   await get("/applications/"+a3.id+"/file",X,404);
@@ -188,6 +200,7 @@ async function check(base) {
   await patch("/admin/jobs/"+created.id,A,{status:"OPEN",note:"通过复审"});
   await action("jobStatus",Q,{id:created.id,status:"CLOSED"});
   await get("/jobs/"+created.id,undefined,404);
+  assert.deepEqual((await query("验收职位")).items, []);
   const report = await action("report",C,{job_id:qingheJob.id,title:"虚构举报",content:"错误示例"});
   await action("resolve",A,{id:report.id,result:"已核实为演示"});
   assert.equal((await get("/workspace",C)).reports.find(x=>x.id===report.id).result,"已核实为演示");
