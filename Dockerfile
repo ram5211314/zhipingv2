@@ -17,6 +17,7 @@ RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=lock
 FROM maven-base AS analytics-build
 WORKDIR /src/analytics
 COPY analytics/ ./
+COPY discovery/src/ /src/discovery/src/
 COPY server/src/main/java/cn/zhiping/analytics/core/ /src/server/src/main/java/cn/zhiping/analytics/core/
 RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
     mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
@@ -24,6 +25,7 @@ RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=lock
 FROM maven-base AS notifications-build
 WORKDIR /src/notifications
 COPY notifications/ ./
+COPY discovery/src/ /src/discovery/src/
 RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
     mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
 

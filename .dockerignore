@@ -1,6 +1,9 @@
 **
 !deploy/
 !deploy/maven-central.xml
+!discovery/
+!discovery/src/
+!discovery/src/**
 !ai/
 !ai/service.py
 !ai/requirements.txt

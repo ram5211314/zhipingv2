@@ -14,6 +14,8 @@ on:
       - ai/**
       - analytics/**
       - notifications/**
+      - discovery/**
+      - tests/analytics-discovery-smoke.py
       - tests/notifications-smoke.py
       - tests/docker-smoke.py
       - tests/search-smoke.py
@@ -42,6 +44,8 @@ jobs:
           docker compose down
           docker compose up -d --no-build --pull never --wait --wait-timeout 240
           python3 tests/docker-smoke.py verify
+      - name: Verify analytics discovery, company isolation and recovery
+        run: python3 tests/analytics-discovery-smoke.py
       - name: Verify discovery, private notifications and independent service recovery
         run: python3 tests/notifications-smoke.py
       - name: Check search, index updates, outage and recovery
@@ -54,7 +58,7 @@ jobs:
         if: failure()
         run: |
           docker compose ps -a
-          docker compose logs --tail=75 gateway server ai search kafka objects notifications
+          docker compose logs --tail=75 gateway server ai search kafka objects analytics notifications
           docker compose logs --tail=50 nacos | grep -Ei 'started successfully|failed to start|caused by:' || true
       - name: Save deployment images and installation scripts
         run: bash deploy/export.sh

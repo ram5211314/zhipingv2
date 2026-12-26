@@ -1,4 +1,4 @@
-package cn.zhiping.notifications;
+package cn.zhiping.discovery;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.PreDestroy;
@@ -19,18 +19,22 @@ import org.springframework.web.client.RestClient;
 
 @Component
 @ConditionalOnProperty(name = "zhiping.nacos.url")
-class NacosRegistration {
+public class NacosRegistration {
     private static final Logger log = LoggerFactory.getLogger(NacosRegistration.class);
     private static final String PATH = "/nacos/v3/client/ns/instance";
     private final RestClient nacos;
-    private final String registry;
+    private final java.net.URI registry;
+    private final String serviceName;
     private final int port;
     private volatile boolean ready;
     private String registration;
     private boolean registered;
 
-    NacosRegistration(@Value("${zhiping.nacos.url}") String url, @Value("${server.port}") int port) {
-        registry = url;
+    NacosRegistration(@Value("${zhiping.nacos.url}") String url, @Value("${server.port}") int port,
+                      @Value("${spring.application.name}") String serviceName) {
+        registry = java.net.URI.create(url);
+        if (!serviceName.matches("[a-z0-9-]+")) throw new IllegalArgumentException("Invalid service name");
+        this.serviceName = serviceName;
         this.port = port;
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(1));
@@ -51,15 +55,15 @@ class NacosRegistration {
             if (!registered) {
                 // Select the registry-facing interface on a multi-network container.
                 try (var socket = new DatagramSocket()) {
-                    socket.connect(new InetSocketAddress(java.net.URI.create(registry).getHost(), 8848));
-                    registration = "serviceName=zhiping-notifications&ephemeral=true&ip="
+                    socket.connect(new InetSocketAddress(registry.getHost(), registry.getPort() > 0 ? registry.getPort() : 8848));
+                    registration = "serviceName=" + serviceName + "&ephemeral=true&ip="
                             + socket.getLocalAddress().getHostAddress() + "&port=" + port;
                 }
             }
             var reply = nacos.post().uri(PATH).contentType(MediaType.APPLICATION_FORM_URLENCODED)
                     .body(registration + "&heartBeat=" + registered).retrieve().body(JsonNode.class);
             boolean ok = reply != null && reply.path("code").asInt(-1) == 0 && "ok".equals(reply.path("data").asText());
-            if (ok && !registered) log.info("Notification service registered with Nacos");
+            if (ok && !registered) log.info("{} registered with Nacos", serviceName);
             if (!ok && registered) log.warn("Nacos lease lost, registering again");
             registered = ok;
         } catch (Exception unavailable) {

@@ -3,6 +3,7 @@ import http.cookiejar
 import json
 import os
 import re
+import runpy
 import sys
 import urllib.request
 from pathlib import Path
@@ -37,8 +38,10 @@ for username, role in [("admin", "ADMIN"), ("qinghe.hr", "RECRUITER"), ("candida
     assert user["role"] == role
     workspace = api(session, "/workspace")
     assert workspace["companies"]
-    if role == "ADMIN":
-        assert workspace["stats"]["source"] == "analytics-service"
+    if role == "ADMIN" and workspace["stats"]["source"] != "analytics-service":
+        wait_for = runpy.run_path(str(Path(__file__).with_name("tasks-smoke.py")))["wait_for"]
+        wait_for("initial admin analytics discovery",
+                 lambda: api(session, "/workspace")["stats"]["source"] == "analytics-service")
 
 marker = "Docker 持久化验证 · 虚构简历"
 resume = api(session, "/resume")

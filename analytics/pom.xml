@@ -44,6 +44,10 @@
                             <outputDirectory>${project.build.sourceDirectory}</outputDirectory>
                             <resources>
                                 <resource>
+                                    <directory>${project.basedir}/../discovery/src/main/java</directory>
+                                    <filtering>false</filtering>
+                                </resource>
+                                <resource>
                                     <directory>${project.basedir}/src/main/java</directory>
                                     <filtering>false</filtering>
                                 </resource>

@@ -12,6 +12,7 @@ import time
 REGISTRY = ("http://nacos:8848/nacos/v3/client/ns/instance/list"
             "?serviceName=zhiping-notifications&healthyOnly=true")
 SERVICE = "notifications-service"
+ANALYTICS = "analytics-service"
 DATABASE = "database"
 
 
@@ -122,12 +123,14 @@ def main():
     assert candidate_notice["read"] and not recruiter_notice["read"]
     print("PASS application during a notification outage, deferred delivery and account-scoped reads", flush=True)
 
+    wait_for("admin workspace using analytics before Nacos stop", lambda: workspace(admin)["stats"]["source"] == ANALYTICS)
     try:
         compose("stop", "-t", "10", "nacos")
         # Wait beyond the server's ten-second discovery cache.
         time.sleep(16)
         fallback = workspace(candidate)
         assert fallback["noticeSource"] == DATABASE
+        assert workspace(admin)["stats"]["source"] == DATABASE
         historical, = notices_with_text(fallback, candidate_text)
         assert historical["id"] == candidate_notice["id"] and historical["read"]
     finally:
@@ -135,8 +138,9 @@ def main():
 
     wait_for("notification registration after Nacos restart", lambda: registered(compose))
     candidate_notice, recruiter_notice = wait_for("notification reads after Nacos restart", delivered_notices)
+    wait_for("admin workspace using analytics after Nacos restart", lambda: workspace(admin)["stats"]["source"] == ANALYTICS)
     assert candidate_notice["read"] and not recruiter_notice["read"]
-    print("PASS registry outage fallback and return to discovered notification service", flush=True)
+    print("PASS registry outage fallback and recovery for notifications and analytics", flush=True)
 
 
 if __name__ == "__main__":

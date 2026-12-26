@@ -52,9 +52,7 @@ class AnalyticsApi {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
             @RequestParam boolean allTime, @RequestParam boolean users,
             @RequestParam boolean companies, @RequestParam boolean jobs) {
-        if (!MessageDigest.isEqual(authorization, supplied.getBytes(StandardCharsets.UTF_8))) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        }
+        requireAuthorization(supplied);
         AnalyticsStatistics.Query query;
         try {
             query = new AnalyticsStatistics.Query(start, end, allTime, users, companies, jobs);
@@ -62,5 +60,24 @@ class AnalyticsApi {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(statistics.read(query));
+    }
+
+    @GetMapping("/internal/analytics/recruiter")
+    ResponseEntity<Map<String, Object>> recruiter(
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, defaultValue = "") String supplied,
+            @RequestParam long companyId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate day) {
+        requireAuthorization(supplied);
+        try {
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(statistics.recruiter(companyId, day));
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    private void requireAuthorization(String supplied) {
+        if (!MessageDigest.isEqual(authorization, supplied.getBytes(StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
     }
 }

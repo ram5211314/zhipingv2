@@ -72,8 +72,9 @@ CREATE USER IF NOT EXISTS 'zhiping_stats'@'%' IDENTIFIED BY '$stats_password';
 ALTER USER 'zhiping_stats'@'%' IDENTIFIED BY '$stats_password';
 GRANT SELECT (created_at) ON zhiping.accounts TO 'zhiping_stats'@'%';
 GRANT SELECT (id,status,created_at) ON zhiping.companies TO 'zhiping_stats'@'%';
-GRANT SELECT (company_id,status,created_at) ON zhiping.jobs TO 'zhiping_stats'@'%';
-GRANT SELECT (applied_at) ON zhiping.applications TO 'zhiping_stats'@'%';
+GRANT SELECT (id,company_id,status,created_at) ON zhiping.jobs TO 'zhiping_stats'@'%';
+GRANT SELECT (id,job_id,status,applied_at) ON zhiping.applications TO 'zhiping_stats'@'%';
+GRANT SELECT (application_id,status,starts_at) ON zhiping.interviews TO 'zhiping_stats'@'%';
 SQL
 if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then
   notice_password=${NOTICE_PASSWORD:-$(sed -n 's/^NOTICE_PASSWORD=//p' .env)}

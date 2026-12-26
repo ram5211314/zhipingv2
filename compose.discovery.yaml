@@ -1,9 +1,17 @@
 services:
   server:
     environment:
+      ZHIPING_ANALYTICS_URL: ""
       ZHIPING_NACOS_URL: http://nacos:8848
       ZHIPING_NOTIFICATION_TOKEN: "${NOTIFICATION_TOKEN:?Run bash deploy/start.sh --full first}"
     networks: [registry]
+
+  analytics:
+    environment:
+      ZHIPING_NACOS_URL: http://nacos:8848
+    networks:
+      registry:
+        aliases: [analytics-rpc]
 
   nacos:
     image: nacos/nacos-server:v3.1.1

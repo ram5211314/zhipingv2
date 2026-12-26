@@ -99,6 +99,12 @@ async function check(base) {
   assert.equal(xPub.approvals.length,0);
   assert.equal(adminPub.fairs.find(x=>x.id===pub.fairs[0].id).attendees[0].id,candidate.id);
   assert.equal(adminPub.stats.trend.length,30);
+  assert.equal(adminPub.stats.source,"database");
+  assert.equal(adminPub.recruiterStats,undefined);
+  assert.equal(cw.recruiterStats,undefined);
+  assert.equal(qPub.stats,undefined);
+  assert.equal(qPub.recruiterStats.source,"database");
+  assert.deepEqual((await get("/workspace?companyId="+xinghe.companyId,Q)).recruiterStats,qPub.recruiterStats);
   assert.equal((await get("/workspace?from=2026-12-23&to=2026-12-23", A)).stats.trend.length,1);
   await get("/admin/jobs", Q, 403);
   await get("/recruiter/applications", A, 403);
@@ -109,6 +115,10 @@ async function check(base) {
   assert.equal(vA.version,initial.version+1);
   const retries = await Promise.all([1,2,3,4].map(()=>post("/jobs/"+qingheJob.id+"/applications",C,{content:vA.content,version:vA.version})));
   const a1 = retries[0];
+  const afterApply = (await get("/workspace",Q)).recruiterStats;
+  assert.equal(afterApply.pendingApplications,qPub.recruiterStats.pendingApplications+1);
+  assert.equal(afterApply.newApplications,qPub.recruiterStats.newApplications+1);
+  assert.deepEqual((await get("/workspace",X)).recruiterStats,xPub.recruiterStats);
   assert.equal(new Set(retries.map(x=>x.id)).size,1);
   const vB = await put("/resume", C, {content:"示例版本 B",version:vA.version});
   await put("/resume", C, {content:"编辑冲突",version:vA.version},409);

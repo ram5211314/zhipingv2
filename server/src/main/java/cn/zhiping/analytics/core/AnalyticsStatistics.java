@@ -65,6 +65,30 @@ public final class AnalyticsStatistics {
         return result;
     }
 
+    public Map<String, Object> recruiter(long companyId, LocalDate day) {
+        if (companyId <= 0 || day.equals(LocalDate.MAX)) {
+            throw new IllegalArgumentException("企业或统计日期无效");
+        }
+        var start = day.atStartOfDay();
+        var end = day.plusDays(1).atStartOfDay();
+        return db.queryForObject("""
+                select
+                    (select count(*) from jobs where company_id=? and status='OPEN') as open_jobs,
+                    (select count(*) from applications a join jobs j on j.id=a.job_id
+                        where j.company_id=? and a.applied_at >= ? and a.applied_at < ?) as new_applications,
+                    (select count(*) from applications a join jobs j on j.id=a.job_id
+                        where j.company_id=? and a.status='SUBMITTED') as pending_applications,
+                    (select count(*) from interviews i join applications a on a.id=i.application_id
+                        join jobs j on j.id=a.job_id where j.company_id=? and i.status='SCHEDULED'
+                        and i.starts_at >= ? and i.starts_at < ?) as today_interviews
+                """, (row, rowNum) -> Map.of(
+                    "openJobs", row.getLong("open_jobs"),
+                    "newApplications", row.getLong("new_applications"),
+                    "pendingApplications", row.getLong("pending_applications"),
+                    "todayInterviews", row.getLong("today_interviews")),
+                companyId, companyId, start, end, companyId, companyId, start, end);
+    }
+
     private static Map<String, Object> emptyMetrics() {
         var values = new LinkedHashMap<String, Object>();
         METRICS.forEach(metric -> values.put(metric, 0L));

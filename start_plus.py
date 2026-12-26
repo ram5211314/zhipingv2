@@ -235,8 +235,9 @@ class LocalMySQL:
         grants = (
             ("accounts", "created_at"),
             ("companies", "id,status,created_at"),
-            ("jobs", "company_id,status,created_at"),
-            ("applications", "applied_at"),
+            ("jobs", "id,company_id,status,created_at"),
+            ("applications", "id,job_id,status,applied_at"),
+            ("interviews", "application_id,status,starts_at"),
         )
         create = f"CREATE USER IF NOT EXISTS {principal} IDENTIFIED BY '{password}';\n"
         grant = "".join(f"GRANT SELECT ({columns}) ON zhiping.{table} TO {principal};\n"

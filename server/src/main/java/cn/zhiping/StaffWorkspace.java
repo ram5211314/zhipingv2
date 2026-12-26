@@ -29,6 +29,7 @@ class StaffWorkspace {
     }
 
     void recruiterWorkspace(RecruitmentApi.User account, Map<String, Object> result) {
+        result.put("recruiterStats", analytics.recruiter(account.companyId()));
         result.put("interviews", interviews("j.company_id", account.companyId()));
         result.put("approvals", store.rows("""
                 select id,title,department,headcount as "count",reason,status,note,created_at,reviewed_at,

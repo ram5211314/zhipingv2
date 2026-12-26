@@ -167,12 +167,16 @@ export default {
     const todayInterviews = computed(() => interviews.value.filter(item => String(item.time).startsWith(today) && item.status === 'SCHEDULED').sort((a, b) => String(a.time).localeCompare(String(b.time))))
     const newApplications = computed(() => applications.value.filter(row => row.status === 'SUBMITTED'))
     const recentApplications = computed(() => applications.value.filter(row => String(row.applied_at).slice(0, 10) >= localDate(shiftDay(new Date(), -jobTimer.value + 1))))
-    const recruiterMetrics = computed(() => [
-      ['在招职位', jobs.value.filter(row => row.status === 'OPEN').length, 'jobs', 'OPEN'],
-      ['新收简历', applications.value.filter(row => String(row.applied_at).startsWith(today)).length, 'candidates', '', today],
-      ['待筛选', newApplications.value.length, 'candidates', 'SUBMITTED'],
-      ['今日面试', todayInterviews.value.length, 'calendar', ''],
-    ])
+    const recruiterMetrics = computed(() => {
+      const stats = data.value.recruiterStats
+      const day = stats?.day ?? today
+      return [
+        ['在招职位', stats?.openJobs ?? jobs.value.filter(row => row.status === 'OPEN').length, 'jobs', 'OPEN'],
+        ['新收简历', stats?.newApplications ?? applications.value.filter(row => String(row.applied_at).startsWith(day)).length, 'candidates', '', day],
+        ['待筛选', stats?.pendingApplications ?? newApplications.value.length, 'candidates', 'SUBMITTED'],
+        ['今日面试', stats?.todayInterviews ?? todayInterviews.value.length, 'calendar', ''],
+      ]
+    })
     const rollup = computed(() => jobs.value.map(job => {
       const rows = recentApplications.value.filter(row => row.job_id === job.id)
       return { ...job, total: rows.length, screened: rows.filter(row => ['VIEWED','INTERVIEW','OFFER'].includes(row.status)).length,
