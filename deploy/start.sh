@@ -42,14 +42,16 @@ if [[ "${COMPOSE_FILE:-}" == *compose.search.yaml* ]]; then
   docker compose pull --policy missing search
   docker compose up -d --no-build --pull never --wait --wait-timeout 240 search
 fi
-# Only grant access to the columns used in aggregate queries, once the schema exists.
 if [[ "${COMPOSE_FILE:-}" == *compose.tasks.yaml* ]]; then
   docker compose pull --policy missing objects kafka
   docker compose up -d --no-build --pull never --wait --wait-timeout 240 objects kafka
-  docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
-    --create --if-not-exists --topic zhiping.resume.parse.v1 --partitions 1 --replication-factor 1
+  for topic in zhiping.resume.parse.v1 zhiping.business.tasks.v1; do
+    docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
+      --create --if-not-exists --topic "$topic" --partitions 1 --replication-factor 1
+  done
 fi
 docker compose up --no-build --pull never -d --wait --wait-timeout 240 server
+# Only grant access to the columns used in aggregate queries, once the schema exists.
 stats_password=${STATS_PASSWORD:-$(sed -n 's/^STATS_PASSWORD=//p' .env)}
 [[ "$stats_password" =~ ^[0-9a-fA-F]{48}$ ]] || { echo 'STATS_PASSWORD 需要 48 位十六进制字符串。' >&2; exit 1; }
 docker compose exec -T db sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot zhiping' <<SQL

@@ -45,6 +45,18 @@ MySQL 存储附件元数据、正式简历和解析任务。旧 BLOB 仍可读�
 
 指定运维命令的 `COMPOSE_FILE` 为 `compose.yaml:compose.tasks.yaml`。同时启用搜索时使用 `compose.yaml:compose.search.yaml:compose.tasks.yaml`。Kafka 停机期间，已确认接收的任务仍在 MySQL 排队。恢复后补发，消费者按任务状态跳过重复消息。
 
+启用 Kafka 时，站内通知与业务操作在同一事务写入 `notice_tasks`。消费者在一个事务内投递通知并删除任务，重复消息无法再次写入。职位变更仍由 `job_index_tasks` 保存，Kafka 触发批量刷新，另有 15 秒一次的定时补查。简历附件解析最多执行三次，结果保留 24 小时，正式简历版本改变后不能确认旧结果。消息中不携带附件、简历正文或通知内容。
+
+首次选择模式后，后续维护请使用相同的 Compose 配置。关闭对象存储会使已迁移到对象存储的附件暂时无法读取。停用 Kafka 会暂停队列中尚未处理的通知及解析，重新启用后可继续处理。
+
+完整模式可在维护终端先执行以下命令。
+
+```bash
+export COMPOSE_FILE=compose.yaml:compose.search.yaml:compose.tasks.yaml
+bash deploy/start.sh --full
+docker compose ps
+```
+
 ## 从个人电脑访问
 
 在自己电脑的终端运行下方命令，替换用户名和服务器地址。保持窗口打开，在浏览器访问 [本地转发入口](http://127.0.0.1:18090/)。如果改过 WEB_PORT，请把命令中最后一个端口也改掉。
@@ -72,9 +84,9 @@ docker stats --no-stream
 bash deploy/backup.sh
 ```
 
-备份脚本在 backups 下生成带时间戳的压缩 SQL 文件，包含附件和账号数据，应加密保存到另一台机器。更新前先备份并保留 .env，再用新版文件覆盖程序文件，重新运行 bash deploy/start.sh。重启现有容器可用 docker compose restart。停止并保留数据可用 docker compose down，切勿附加 -v。已有镜像再次启动可运行 docker compose up -d --no-build --pull never --wait。
+备份脚本在 backups 下生成带时间戳的压缩 SQL 文件，包含账号数据、附件记录和旧版数据库附件。启用对象存储时，SQL 不含新附件的文件内容，请另外备份附件卷，并加密保存在另一台机器。更新前先备份并保留 .env，再用新版文件覆盖程序文件，按原模式启动。重启现有容器可用 docker compose restart。停止并保留数据可用 docker compose down，切勿附加 -v。已有镜像再次启动可运行 docker compose up -d --no-build --pull never --wait。
 
-恢复时请在独立的空白测试服务器上准备同版本部署包和 .env，先导入镜像，只启动 db。将下方文件名改成实际备份名，确认目标是空库再导入。
+以下为默认七服务模式的恢复步骤。请在独立的空白测试服务器上准备同版本部署包和 .env，先导入镜像，只启动 db。将下方文件名改成实际备份名，确认目标是空库再导入。完整模式还需恢复同一时间点的附件卷，并将最后一条命令换成 `bash deploy/start.sh --full`。
 
 ```bash
 docker load -i images.tar.gz
@@ -86,4 +98,4 @@ bash deploy/start.sh
 
 ## 自行构建离线包
 
-在 Linux x86_64 上使用源码包运行 `bash deploy/start.sh`，验证页面后执行 `bash deploy/export.sh`。如需把 Elasticsearch 一并导出，请先完成启用，再执行 `COMPOSE_FILE=compose.yaml:compose.search.yaml bash deploy/export.sh`。release 目录包含镜像、启动和备份脚本及 Compose 配置。导出镜像不会带走数据库和 .env。GitHub Actions 在通过重建和搜索故障测试后提供包含 Elasticsearch 的压缩包。
+在 Linux x86_64 上使用源码包运行 `bash deploy/start.sh`，验证页面后执行 `bash deploy/export.sh`。完整模式请先执行 `bash deploy/start.sh --full`，再执行 `COMPOSE_FILE=compose.yaml:compose.search.yaml:compose.tasks.yaml bash deploy/export.sh`。release 目录包含镜像、启动和备份脚本及 Compose 配置。导出镜像不会带走数据卷和 .env。GitHub Actions 在通过重建及故障测试后提供包含 Elasticsearch、SeaweedFS 和 Kafka 的完整包。

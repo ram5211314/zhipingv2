@@ -78,4 +78,6 @@ Windows 默认保留数据库附件和同步解析。Linux 可以运行 `bash de
 
 已实现四端网页、网关、Java 业务服务、独立统计服务、Python 服务、Redis、MongoDB 和 MySQL。轻量模式保留 H2。附件保存在业务库，通知和消息使用数据库与页面轮询。地图按演示区域筛选，企业认证采用虚构资料。运营统计依据演示库实际记录。
 
-[交付设计与目标架构](docs/decisions-delivery.md) 描述 32 个页面、六条数据流程及服务边界。Nacos、Kafka、独立对象存储、Elasticsearch 向量检索和其余业务服务拆分属于扩展设计。
+启用 Kafka 后，投递双方的站内通知由后台投递。同时启用搜索时，Kafka 会触发职位索引更新，数据库定期补查遗漏任务。
+
+[交付设计与目标架构](docs/decisions-delivery.md) 描述 32 个页面、六条数据流程及服务边界。Nacos、Elasticsearch 向量检索和其余业务服务拆分属于扩展设计。

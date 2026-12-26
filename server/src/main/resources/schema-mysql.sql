@@ -226,6 +226,16 @@ create table if not exists resume_shares (
     foreign key (job_id) references jobs(id)
 ) engine=InnoDB default charset=utf8mb4;
 
+create table if not exists notice_tasks (
+    id bigint auto_increment primary key,
+    account_id bigint not null,
+    content varchar(500) not null,
+    created_at timestamp not null default current_timestamp,
+    next_publish_at timestamp not null default current_timestamp,
+    foreign key (account_id) references accounts(id),
+    index notice_tasks_due (next_publish_at, id)
+) engine=InnoDB default charset=utf8mb4;
+
 create table if not exists notices (
     id bigint auto_increment primary key,
     account_id bigint not null,

@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import runpy
+import secrets
 import subprocess
 import time
 
@@ -30,6 +31,28 @@ def main():
     file_id = upload(owner, "queued.txt", content.encode())
     version = call(owner, "/resume")["version"]
     prefix = "/ai/parse/tasks"
+    search = runpy.run_path(str(Path(__file__).with_name("search-smoke.py")))
+    recruiter, admin = login("qinghe.hr"), login("admin")
+    title = "虚构岗位" + secrets.token_hex(4)
+    job_id = search["publish"](recruiter, title)
+    search["approve"](admin, job_id)
+    wait_for("index after approval", lambda: search["document"](job_id))
+    assert "Processed Kafka job index trigger" in helpers["compose"]("logs", "server")
+    print("PASS Kafka consumer triggered the existing index worker", flush=True)
+
+    def notices(session, text):
+        return sum(n["content"] == text for n in call(session, "/workspace")["notices"])
+
+    candidate_notice = f"你已成功投递「{title}」"
+    recruiter_notice = f"「{title}」收到一份新投递"
+
+    def delivery_counts():
+        return notices(owner, candidate_notice), notices(recruiter, recruiter_notice)
+
+    def duplicate(topic, key, value):
+        compose("exec", "-T", "kafka", "/opt/kafka/bin/kafka-console-producer.sh", "--bootstrap-server",
+                "kafka:9092", "--topic", topic, "--property", "parse.key=true",
+                "--property", "key.separator=:", stdin=f"{key}:{value}\n")
 
     def enqueue():
         return call(owner, prefix, "POST", {"file_id": file_id}, expected=202)
@@ -48,17 +71,24 @@ def main():
         assert first["status"] == "QUEUED" and enqueue()["id"] == id, first
         call(other, prefix + "/" + id, expected=404)
         assert call(owner, prefix + f"/latest?file_id={file_id}")["id"] == id
+        applied = call(owner, f"/jobs/{job_id}/applications", "POST", {"file_id": file_id})
+        assert applied["status"] == "SUBMITTED" and delivery_counts() == (0, 0)
+        notice_id = helpers["compose"]("exec", "-T", "db", "sh", "-ec",
+            'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --default-character-set=utf8mb4 -N -B -u "$MYSQL_USER" "$MYSQL_DATABASE" -e "$1"',
+            "notice-fixture", f"select id from notice_tasks where content='{candidate_notice}'")
+        assert notice_id.isdigit(), notice_id
     finally:
         compose("start", "kafka")
 
     result = wait_for("Kafka replay", lambda: read(id, "SUCCEEDED"))
     assert content in result["result"]["draft"] and result["attempts"] == 1, result
     assert call(owner, "/resume")["version"] == version
-    compose("exec", "-T", "kafka", "/opt/kafka/bin/kafka-console-producer.sh", "--bootstrap-server",
-            "kafka:9092", "--topic", "zhiping.resume.parse.v1",
-            "--property", "parse.key=true", "--property", "key.separator=:",
-            stdin=f"{id}:{id}\n")
+    wait_for("both application notices", lambda: delivery_counts() == (1, 1))
+    duplicate("zhiping.business.tasks.v1", "notice", notice_id)
+    duplicate("zhiping.resume.parse.v1", id, id)
     time.sleep(3)
+    assert delivery_counts() == (1, 1)
+    print("PASS Kafka replay of candidate and company notices without duplicate delivery", flush=True)
     assert read(id)["attempts"] == result["attempts"] and read(id)["result"] == result["result"]
     saved = call(owner, prefix + f"/{id}/confirm", "POST", {"content": content})
     assert saved["version"] == version + 1

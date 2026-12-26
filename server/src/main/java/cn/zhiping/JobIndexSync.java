@@ -68,8 +68,14 @@ class JobIndexSync {
         ready = true;
     }
 
-    @Scheduled(fixedDelay = 2000)
-    void poll() {
+    boolean due() {
+        return ready && index.enabled() && !Instant.now().isBefore(resumeAt)
+                && !db.queryForList("select job_id from job_index_tasks where next_attempt_at <= current_timestamp limit 1",
+                        Long.class).isEmpty();
+    }
+
+    @Scheduled(fixedDelayString = "${zhiping.index.recovery-ms:2000}")
+    synchronized void poll() {
         if (!ready || !index.enabled() || Instant.now().isBefore(resumeAt)) {
             return;
         }

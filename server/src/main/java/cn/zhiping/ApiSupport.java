@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -24,9 +25,12 @@ class ApiSupport {
     final JdbcTemplate db;
     private final ObjectMapper mapper;
 
-    ApiSupport(JdbcTemplate db, ObjectMapper mapper) {
+    private final boolean queueNotices;
+
+    ApiSupport(JdbcTemplate db, ObjectMapper mapper, Environment environment) {
         this.db = db;
         this.mapper = mapper;
+        queueNotices = environment.matchesProfiles("kafka");
     }
 
     List<Map<String, Object>> rows(String sql, Object... args) {
@@ -84,14 +88,15 @@ class ApiSupport {
     }
 
     void notice(long recipient, String content) {
-        db.update("insert into notices (account_id, content) values (?,?)", recipient, content);
+        db.update(queueNotices ? "insert into notice_tasks (account_id, content) values (?,?)"
+                : "insert into notices (account_id, content) values (?,?)", recipient, content);
     }
 
     void notifyCompany(long companyId, String content) {
         db.update("""
-                insert into notices (account_id,content)
+                insert into %s (account_id,content)
                 select id, ? from accounts where company_id = ? and role = 'RECRUITER' and status = 'ACTIVE'
-                """, content, companyId);
+                """.formatted(queueNotices ? "notice_tasks" : "notices"), content, companyId);
     }
 
     long insert(String sql, Object... args) {
