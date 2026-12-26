@@ -5,31 +5,34 @@ RUN npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
-FROM maven:3.9-eclipse-temurin-21 AS server-build
+FROM maven:3.9-eclipse-temurin-21 AS maven-base
+COPY deploy/maven-central.xml /opt/maven-central.xml
+
+FROM maven-base AS server-build
 WORKDIR /src/server
 COPY server/ ./
 RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
-    mvn -B -ntp -DskipTests package || (sleep 15 && mvn -U -B -ntp -DskipTests package)
+    mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
 
-FROM maven:3.9-eclipse-temurin-21 AS analytics-build
+FROM maven-base AS analytics-build
 WORKDIR /src/analytics
 COPY analytics/ ./
 COPY server/src/main/java/cn/zhiping/analytics/core/ /src/server/src/main/java/cn/zhiping/analytics/core/
 RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
-    mvn -B -ntp -DskipTests package || (sleep 15 && mvn -U -B -ntp -DskipTests package)
+    mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
 
-FROM maven:3.9-eclipse-temurin-21 AS notifications-build
+FROM maven-base AS notifications-build
 WORKDIR /src/notifications
 COPY notifications/ ./
 RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
-    mvn -B -ntp -DskipTests package || (sleep 15 && mvn -U -B -ntp -DskipTests package)
+    mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
 
-FROM maven:3.9-eclipse-temurin-21 AS gateway-build
+FROM maven-base AS gateway-build
 WORKDIR /src/gateway
 COPY gateway/ ./
 COPY --from=ui /src/web/dist/ /src/web/dist/
 RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
-    mvn -B -ntp -DskipTests package || (sleep 15 && mvn -U -B -ntp -DskipTests package)
+    mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
 
 FROM eclipse-temurin:21-jre-jammy AS java-base
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*

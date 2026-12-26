@@ -1,4 +1,6 @@
 **
+!deploy/
+!deploy/maven-central.xml
 !ai/
 !ai/service.py
 !ai/requirements.txt
