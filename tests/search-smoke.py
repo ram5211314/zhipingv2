@@ -214,9 +214,11 @@ def exercise():
     print("PASS immediate SQL filtering and index updates for a disabled company", flush=True)
 
     es("/" + physical_index, "DELETE")
+    # During creation the alias can already exist while its primary shard is still starting.
+    # Assert usable public search before inspecting the rebuilt shard directly.
     wait_for("deleted index automatically rebuilt",
-             lambda: document(body_match) and document(replay)
-             and search(guest, query) == ("elasticsearch", [body_match]))
+             lambda: search(guest, query) == ("elasticsearch", [body_match])
+             and document(body_match) and document(replay))
     check_search(guest, query, "elasticsearch", [body_match])
     check_search(guest, f"{marker} 恢复记录员", "elasticsearch", [replay])
     assert document(title_match) is None
