@@ -1,4 +1,7 @@
 services:
+  notifications:
+    build: {context: ., target: notifications}
+    image: zhipingv2/notifications:local
   analytics:
     build: {context: ., target: analytics}
   ai:

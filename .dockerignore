@@ -6,6 +6,10 @@
 !analytics/pom.xml
 !analytics/src/
 !analytics/src/**
+!notifications/
+!notifications/pom.xml
+!notifications/src/
+!notifications/src/**
 !server/
 !server/pom.xml
 !server/src/

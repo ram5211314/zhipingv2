@@ -43,19 +43,27 @@ curl -fsS http://127.0.0.1:8090/ | head
 
 MySQL 存储附件元数据、正式简历和解析任务。旧 BLOB 仍可读取，新附件存入 `zhipingv2_attachments-data`。备份脚本只导出 MySQL。启用对象存储后，应在停止业务写入时同时备份附件卷、SQL 和凭据配置。
 
-指定运维命令的 `COMPOSE_FILE` 为 `compose.yaml:compose.tasks.yaml`。同时启用搜索时使用 `compose.yaml:compose.search.yaml:compose.tasks.yaml`。Kafka 停机期间，已确认接收的任务仍在 MySQL 排队。恢复后补发，消费者按任务状态跳过重复消息。
+指定运维命令的 `COMPOSE_FILE` 为 `compose.yaml:compose.tasks.yaml`。保留原十容器模式时使用 `compose.yaml:compose.search.yaml:compose.tasks.yaml`。Kafka 停机期间，已确认接收的任务仍在 MySQL 排队。恢复后补发，消费者按任务状态跳过重复消息。
 
 启用 Kafka 时，站内通知与业务操作在同一事务写入 `notice_tasks`。消费者在一个事务内投递通知并删除任务，重复消息无法再次写入。职位变更仍由 `job_index_tasks` 保存，Kafka 触发批量刷新，另有 15 秒一次的定时补查。简历附件解析最多执行三次，结果保留 24 小时，正式简历版本改变后不能确认旧结果。消息中不携带附件、简历正文或通知内容。
 
 首次选择模式后，后续维护请使用相同的 Compose 配置。关闭对象存储会使已迁移到对象存储的附件暂时无法读取。停用 Kafka 会暂停队列中尚未处理的通知及解析，重新启用后可继续处理。
 
-完整模式可在维护终端先执行以下命令。
+## 独立通知服务与 Nacos
+
+完整模式在上述十个容器基础上增加独立通知服务和单节点 Nacos，内存上限分别为 448 MiB 和 896 MiB。Windows 和七服务模式仍由主服务处理通知。完整模式在维护终端执行以下命令。每次打开新终端时重新设置 COMPOSE_FILE。
 
 ```bash
-export COMPOSE_FILE=compose.yaml:compose.search.yaml:compose.tasks.yaml
+export COMPOSE_FILE=compose.yaml:compose.search.yaml:compose.tasks.yaml:compose.discovery.yaml
 bash deploy/start.sh --full
 docker compose ps
 ```
+
+通知服务可单独运行 `mvn -f notifications/pom.xml package` 构建。专用账号 zhiping_notice 仅能读取和删除待发任务、读取和插入通知、更新已读字段。主服务从登录会话取得账号编号，使用内部令牌访问通知接口。单条已读操作按账号过滤，全部已读与聊天消息仍在主服务的同一事务中修改。
+
+通知服务通过 Nacos 3 的客户端 API 注册并续约。主服务每 3 秒获取健康实例，仅接受与专用网络别名匹配的地址。注册中心不可用时缓存最多保留 10 秒。独立服务无法访问时，历史通知与已读操作回退到同一 MySQL，新通知保留在任务表，恢复后按任务编号补发。登录后查询 /api/workspace，noticeSource 为 notifications-service 表示独立读取，为 database 表示数据库读取。
+
+此单机演示仅在隔离的 registry 网络上开放 Nacos，未启用客户端 API 鉴权。不要发布 Nacos 和通知服务端口。多租户或不可信网络需要单独配置注册中心鉴权及加密通信。
 
 ## 从个人电脑访问
 
@@ -98,4 +106,4 @@ bash deploy/start.sh
 
 ## 自行构建离线包
 
-在 Linux x86_64 上使用源码包运行 `bash deploy/start.sh`，验证页面后执行 `bash deploy/export.sh`。完整模式请先执行 `bash deploy/start.sh --full`，再执行 `COMPOSE_FILE=compose.yaml:compose.search.yaml:compose.tasks.yaml bash deploy/export.sh`。release 目录包含镜像、启动和备份脚本及 Compose 配置。导出镜像不会带走数据卷和 .env。GitHub Actions 在通过重建及故障测试后提供包含 Elasticsearch、SeaweedFS 和 Kafka 的完整包。
+在 Linux x86_64 上使用源码包运行 `bash deploy/start.sh`，验证页面后执行 `bash deploy/export.sh`。完整模式请先执行上方三条命令，再在同一终端运行 `bash deploy/export.sh`。release 目录包含镜像、启动和备份脚本及 Compose 配置。导出镜像不会带走数据卷和 .env。GitHub Actions 通过重建及故障测试后提供完整包。

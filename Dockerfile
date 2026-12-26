@@ -16,6 +16,11 @@ COPY analytics/ ./
 COPY server/src/main/java/cn/zhiping/analytics/core/ /src/server/src/main/java/cn/zhiping/analytics/core/
 RUN mvn -B -ntp -DskipTests package
 
+FROM maven:3.9-eclipse-temurin-21 AS notifications-build
+WORKDIR /src/notifications
+COPY notifications/ ./
+RUN mvn -B -ntp -DskipTests package
+
 FROM maven:3.9-eclipse-temurin-21 AS gateway-build
 WORKDIR /src/gateway
 COPY gateway/ ./
@@ -35,6 +40,10 @@ EXPOSE 8080
 FROM java-base AS analytics
 COPY --from=analytics-build /src/analytics/target/analytics-service-*.jar /app/app.jar
 EXPOSE 8092
+
+FROM java-base AS notifications
+COPY --from=notifications-build /src/notifications/target/notifications-service-*.jar /app/app.jar
+EXPOSE 8093
 
 FROM java-base AS gateway
 COPY --from=gateway-build /src/gateway/target/gateway-*.jar /app/app.jar

@@ -13,6 +13,8 @@ on:
       - web/**
       - ai/**
       - analytics/**
+      - notifications/**
+      - tests/notifications-smoke.py
       - tests/docker-smoke.py
       - tests/search-smoke.py
       - tests/attachments-smoke.py
@@ -24,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      COMPOSE_FILE: compose.yaml:compose.search.yaml:compose.tasks.yaml
+      COMPOSE_FILE: compose.yaml:compose.search.yaml:compose.tasks.yaml:compose.discovery.yaml
     steps:
       - uses: actions/checkout@v6
         with:
@@ -40,6 +42,8 @@ jobs:
           docker compose down
           docker compose up -d --no-build --pull never --wait --wait-timeout 240
           python3 tests/docker-smoke.py verify
+      - name: Verify discovery, private notifications and independent service recovery
+        run: python3 tests/notifications-smoke.py
       - name: Check search, index updates, outage and recovery
         run: python3 tests/search-smoke.py
       - name: Verify private attachments and asynchronous parsing
@@ -50,7 +54,8 @@ jobs:
         if: failure()
         run: |
           docker compose ps -a
-          docker compose logs --tail=75 gateway server ai search kafka objects
+          docker compose logs --tail=75 gateway server ai search kafka objects notifications
+          docker compose logs --tail=50 nacos | grep -Ei 'started successfully|failed to start|caused by:' || true
       - name: Save deployment images and installation scripts
         run: bash deploy/export.sh
       - uses: actions/upload-artifact@v6

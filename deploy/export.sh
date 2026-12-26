@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p release/deploy release/docs
-cp compose.yaml compose.search.yaml compose.tasks.yaml release/
+cp compose.yaml compose.search.yaml compose.tasks.yaml compose.discovery.yaml release/
 cp deploy/start.sh deploy/backup.sh deploy/mongo-init.js release/deploy/
 cp docs/docker.md release/docs/
 images=(zhipingv2/gateway:local zhipingv2/server:local zhipingv2/ai:local zhipingv2/analytics:local mysql:8.4 redis:7.4-alpine mongo:8.0)
@@ -11,6 +11,9 @@ if [[ "${COMPOSE_FILE:-}" == *compose.search.yaml* ]]; then
 fi
 if [[ "${COMPOSE_FILE:-}" == *compose.tasks.yaml* ]]; then
   images+=(chrislusf/seaweedfs:4.59 apache/kafka:3.9.1)
+fi
+if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then
+  images+=(zhipingv2/notifications:local nacos/nacos-server:v3.1.1)
 fi
 docker save "${images[@]}" | gzip -1 >release/images.tar.gz
 cd release

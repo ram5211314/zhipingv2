@@ -80,4 +80,6 @@ Windows 默认保留数据库附件和同步解析。Linux 可以运行 `bash de
 
 启用 Kafka 后，投递双方的站内通知由后台投递。同时启用搜索时，Kafka 会触发职位索引更新，数据库定期补查遗漏任务。
 
-[交付设计与目标架构](docs/decisions-delivery.md) 描述 32 个页面、六条数据流程及服务边界。Nacos、Elasticsearch 向量检索和其余业务服务拆分属于扩展设计。
+完整模式下，通知服务独立构建、注册到 Nacos 并处理通知投递、查询和单条已读。停止独立服务时，新通知暂存于 MySQL，历史记录仍可读。详见[部署与故障行为](docs/docker.md)。
+
+[交付设计与目标架构](docs/decisions-delivery.md) 描述 32 个页面、六条数据流程及服务边界。Elasticsearch 向量检索和其余业务服务拆分属于扩展设计。

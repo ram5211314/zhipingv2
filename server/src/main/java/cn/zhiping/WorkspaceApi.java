@@ -25,7 +25,11 @@ class WorkspaceApi {
     private final StaffWorkspace staff;
     private final ObjectMapper mapper;
 
-    WorkspaceApi(RecruitmentApi recruitment, ApiSupport store, StaffWorkspace staff, ObjectMapper mapper) {
+    private final NotificationClient notifications;
+
+    WorkspaceApi(RecruitmentApi recruitment, ApiSupport store, StaffWorkspace staff, ObjectMapper mapper,
+                 NotificationClient notifications) {
+        this.notifications = notifications;
         this.recruitment = recruitment;
         this.store = store;
         this.staff = staff;
@@ -50,7 +54,9 @@ class WorkspaceApi {
         if (account == null) {
             return result;
         }
-        result.put("notices", notices(account.id()));
+        var history = notifications.history(account.id());
+        result.put("noticeSource", history == null ? "database" : "notifications-service");
+        result.put("notices", history == null ? notices(account.id()) : history);
         switch (account.role()) {
             case "CANDIDATE" -> candidateWorkspace(account, result);
             case "RECRUITER" -> {
@@ -295,6 +301,7 @@ class WorkspaceApi {
             recruitment.lockCompany(account);
         }
         if ("readAll".equals(type)) {
+            // Keep the combined chat and notification update in one local transaction.
             db.update("update notices set is_read=true where account_id=?", account.id());
             if (recruiter) {
                 db.update("""
@@ -307,7 +314,10 @@ class WorkspaceApi {
             return ok();
         }
         if (body.get("job_id") == null && body.get("id") != null) {
-            db.update("update notices set is_read=true where account_id=? and id=?", account.id(), id(body.get("id")));
+            long noticeId = id(body.get("id"));
+            if (!notifications.markRead(account.id(), noticeId)) {
+                db.update("update notices set is_read=true where account_id=? and id=?", account.id(), noticeId);
+            }
             return ok();
         }
         long job = id(body.get("job_id"));

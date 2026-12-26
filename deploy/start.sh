@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 case "${1:-}" in
   --search) export COMPOSE_FILE=compose.yaml:compose.search.yaml ;;
   --tasks) export COMPOSE_FILE=compose.yaml:compose.tasks.yaml ;;
-  --full) export COMPOSE_FILE=compose.yaml:compose.search.yaml:compose.tasks.yaml ;;
+  --full) export COMPOSE_FILE=compose.yaml:compose.search.yaml:compose.tasks.yaml:compose.discovery.yaml ;;
   "") ;;
   *) echo '使用 bash deploy/start.sh，可选 --search、--tasks 或 --full' >&2; exit 1 ;;
 esac
@@ -25,18 +25,31 @@ if [[ ! -e .env ]]; then
     printf 'DB_PASSWORD=%s\nDB_ROOT_PASSWORD=%s\nWEB_PORT=8090\n' "$password" "$root_password" > .env
   )
 fi
-for name in REDIS_PASSWORD MONGO_ROOT_PASSWORD MONGO_APP_PASSWORD ANALYTICS_TOKEN STATS_PASSWORD AI_TOKEN S3_APP_PASSWORD; do
+for name in REDIS_PASSWORD MONGO_ROOT_PASSWORD MONGO_APP_PASSWORD ANALYTICS_TOKEN STATS_PASSWORD AI_TOKEN S3_APP_PASSWORD NOTICE_PASSWORD NOTIFICATION_TOKEN NACOS_IDENTITY; do
   if ! grep -q "^${name}=" .env; then
     printf '\n%s=%s\n' "$name" "$(random_hex)" >> .env
   fi
 done
+if ! grep -q '^NACOS_SIGNING_KEY=' .env; then
+  printf '\nNACOS_SIGNING_KEY=%s\n' "$(random_hex | base64)" >> .env
+fi
+if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* && "${COMPOSE_FILE:-}" != *compose.tasks.yaml* ]]; then
+  echo '独立通知服务需要 Kafka，请用 --full 启动。' >&2
+  exit 1
+fi
 docker compose config -q
 if [[ -f images.tar.gz ]]; then
   sha256sum -c images.tar.gz.sha256
   docker load -i images.tar.gz
 else
-  docker compose -f compose.yaml -f compose.build.yaml --parallel 1 build
+  targets=(server gateway analytics ai)
+  if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then targets+=(notifications); fi
+  docker compose -f compose.yaml -f compose.build.yaml --parallel 1 build "${targets[@]}"
   docker compose pull db redis mongo
+fi
+if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then
+  docker compose pull --policy missing nacos
+  docker compose up -d --no-build --pull never nacos
 fi
 if [[ "${COMPOSE_FILE:-}" == *compose.search.yaml* ]]; then
   docker compose pull --policy missing search
@@ -62,6 +75,16 @@ GRANT SELECT (id,status,created_at) ON zhiping.companies TO 'zhiping_stats'@'%';
 GRANT SELECT (company_id,status,created_at) ON zhiping.jobs TO 'zhiping_stats'@'%';
 GRANT SELECT (applied_at) ON zhiping.applications TO 'zhiping_stats'@'%';
 SQL
+if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then
+  notice_password=${NOTICE_PASSWORD:-$(sed -n 's/^NOTICE_PASSWORD=//p' .env)}
+  [[ "$notice_password" =~ ^[0-9a-fA-F]{48}$ ]] || { echo 'NOTICE_PASSWORD 需要 48 位十六进制字符串。' >&2; exit 1; }
+  docker compose exec -T db sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot zhiping' <<SQL
+CREATE USER IF NOT EXISTS 'zhiping_notice'@'%' IDENTIFIED BY '$notice_password';
+ALTER USER 'zhiping_notice'@'%' IDENTIFIED BY '$notice_password';
+GRANT SELECT, DELETE ON zhiping.notice_tasks TO 'zhiping_notice'@'%';
+GRANT SELECT, INSERT, UPDATE (is_read) ON zhiping.notices TO 'zhiping_notice'@'%';
+SQL
+fi
 docker compose up --no-build --pull never -d --wait --wait-timeout 240
 docker compose ps
 echo "智聘云图已启动。网关仅绑定服务器本机，访问端口见上方 PORTS。"

@@ -25,10 +25,12 @@ class BusinessKafka {
     private final KafkaTemplate<Object, Object> kafka;
     private final JobIndexSync index;
     private final TransactionTemplate transaction;
+    private final NotificationClient notifications;
     private final AtomicBoolean firstIndexTrigger = new AtomicBoolean(true);
 
     BusinessKafka(JdbcTemplate db, KafkaTemplate<Object, Object> kafka,
-                  JobIndexSync index, PlatformTransactionManager manager) {
+                  JobIndexSync index, PlatformTransactionManager manager, NotificationClient notifications) {
+        this.notifications = notifications;
         this.db = db;
         this.kafka = kafka;
         this.index = index;
@@ -76,6 +78,11 @@ class BusinessKafka {
         try {
             id = Long.parseLong(event.value());
         } catch (NumberFormatException ignored) {
+            return;
+        }
+        if (notifications.enabled()) {
+            // Only the delivery service removes a pending row. Publication retries after 15s.
+            notifications.deliver(id);
             return;
         }
         transaction.executeWithoutResult(status -> {

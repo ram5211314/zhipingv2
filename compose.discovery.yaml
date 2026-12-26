@@ -1,0 +1,59 @@
+services:
+  server:
+    environment:
+      ZHIPING_NACOS_URL: http://nacos:8848
+      ZHIPING_NOTIFICATION_TOKEN: "${NOTIFICATION_TOKEN:?Run bash deploy/start.sh --full first}"
+    networks: [registry]
+
+  nacos:
+    image: nacos/nacos-server:v3.1.1
+    restart: unless-stopped
+    networks: [registry]
+    mem_limit: 896m
+    environment:
+      MODE: standalone
+      JVM_XMS: 192m
+      JVM_XMX: 384m
+      JVM_XMN: 96m
+      JAVA_TOOL_OPTIONS: "-XX:ActiveProcessorCount=2"
+      NACOS_AUTH_ENABLE: "false"
+      NACOS_AUTH_ADMIN_ENABLE: "true"
+      NACOS_AUTH_IDENTITY_KEY: "zhipingInternal"
+      NACOS_AUTH_IDENTITY_VALUE: "${NACOS_IDENTITY:?Run bash deploy/start.sh --full first}"
+      NACOS_AUTH_TOKEN: "${NACOS_SIGNING_KEY:?Run bash deploy/start.sh --full first}"
+    logging: &logs
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  notifications:
+    image: zhipingv2/notifications:local
+    restart: unless-stopped
+    networks:
+      database: {}
+      registry:
+        aliases: [notice-rpc]
+    mem_limit: 448m
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms48m -Xmx192m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai"
+      SERVER_ADDRESS: 0.0.0.0
+      ZHIPING_NACOS_URL: http://nacos:8848
+      ZHIPING_NOTIFICATION_TOKEN: "${NOTIFICATION_TOKEN:?Run bash deploy/start.sh --full first}"
+      ZHIPING_MYSQL_USER: zhiping_notice
+      ZHIPING_MYSQL_PASSWORD: "${NOTICE_PASSWORD:?Run bash deploy/start.sh --full first}"
+      ZHIPING_MYSQL_URL: "jdbc:mysql://db:3306/zhiping?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai&sslMode=REQUIRED"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8093/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+    logging: *logs
+
+networks:
+  registry:
+    internal: true
