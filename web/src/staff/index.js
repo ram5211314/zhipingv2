@@ -29,7 +29,16 @@ const statusText = {
   SCHEDULED: '已安排', CANCELLED: '已取消', RESOLVED: '已处理',
 }
 const roleText = { CANDIDATE: '求职者', RECRUITER: '招聘者', ADMIN: '管理员' }
-const fairText = { OPEN: '报名中', DRAFT: '草稿', CLOSED: '已结束' }
+const fairText = { OPEN: '报名中', LIVE: '进行中', CLOSED: '已结束', DRAFT: '草稿' }
+const fairTone = { OPEN: 'blue', LIVE: 'green', CLOSED: 'gray', DRAFT: 'gray' }
+const fairPageSize = 5
+const fairCovers = ['/art/office.webp', '/art/lounge.webp', '/art/room.webp']
+const fairTransitions = { DRAFT: ['OPEN'], OPEN: ['LIVE', 'CLOSED'], LIVE: ['CLOSED'], CLOSED: [] }
+const fairTransitionText = {
+  OPEN: { title: '发布招聘会', confirm: '确认发布', description: '发布后，求职者可在校园招聘页查看活动并报名。', success: '招聘会已发布。' },
+  LIVE: { title: '开始活动', confirm: '确认开始', description: '开始后，活动将显示为进行中，并停止接受新报名。', success: '招聘会已开始。' },
+  CLOSED: { title: '结束活动', confirm: '确认结束', description: '结束后，活动将从校园招聘页下架。管理端仍可查看报名名单。', success: '招聘会已结束。' },
+}
 const permissions = {
   users: '用户管理', companies: '企业管理', jobs: '职位审核', fairs: '招聘会管理',
   reports: '投诉与举报', organization: '组织与权限', system: '系统管理',
@@ -194,6 +203,7 @@ export default {
       (!filters.department || (filters.department === '-' ? !row.department : row.department === filters.department))))
     const companies = computed(() => (data.value.companies || []).filter(row => hits(filters.q, row.name, row.industry) && (!filters.tab || row.status === filters.tab)))
     const fairs = computed(() => (data.value.fairs || []).filter(row => hits(filters.q, row.title, row.place) && (!filters.tab || row.status === filters.tab)))
+    const fairCompanyOptions = computed(() => (data.value.companies || []).filter(row => row.status === 'ACTIVE' || modal.value.company_ids?.includes(row.id)))
     const reports = computed(() => (data.value.reports || []).filter(row => hits(filters.q, row.title, row.content) && (!filters.tab || row.status === filters.tab)))
     const logs = computed(() => (data.value.logs || []).filter(row =>
       hits(filters.q, row.actor, row.action, row.target) &&
@@ -237,8 +247,14 @@ export default {
       return list.find(row => row.id === route.id) || list[0]
     })
     const currentNote = computed(() => (data.value.notes || []).find(row => row.application_id === selected.value?.id)?.content || '')
-    const pagedRows = rows => rows.slice((tablePage.value - 1) * 8, tablePage.value * 8)
-    const pageCount = rows => Math.max(1, Math.ceil(rows.length / 8))
+    const pagedRows = (rows, size = 8) => rows.slice((tablePage.value - 1) * size, tablePage.value * size)
+    const pageCount = (rows, size = 8) => Math.max(1, Math.ceil(rows.length / size))
+    const fairPageCount = computed(() => pageCount(fairs.value, fairPageSize))
+    const fairPages = computed(() => {
+      const count = Math.min(5, fairPageCount.value)
+      const first = Math.max(1, Math.min(tablePage.value - 2, fairPageCount.value - count + 1))
+      return Array.from({ length: count }, (_, index) => first + index)
+    })
     const trend = computed(() => {
       const counts = Object.fromEntries((data.value.stats?.trend || []).map(row => [String(row.date).slice(0,10), row]))
       return Array.from({ length: Number(filters.period) }, (_, index) => {
@@ -388,9 +404,9 @@ export default {
       dialog.value = type
       modal.value = {
         ...row,
-        originalStatus: row.status,
         company_ids: [...(row.company_ids || [])].map(Number),
         permissions: [...(row.permissions ?? (row.role === 'ADMIN' ? Object.keys(permissions) : []))],
+        ...(type === 'fair' && { time: row.time ? String(row.time).slice(0, 16) : '' }),
         ...(type === 'interview' ? {
           application_id: row.application_id || row.id || '',
           id: row.application_id ? row.id : undefined,
@@ -399,6 +415,21 @@ export default {
           note: row.note || '',
         } : {}),
       }
+    }
+
+    function saveFair() {
+      const { id, title, place, time, company_ids } = modal.value
+      return action('fair', { id, title, place, time, company_ids, ...(id ? {} : { status: 'DRAFT' }) }, '招聘会已保存。', true)
+    }
+
+    function changeFairStatus() {
+      const { id, next } = modal.value
+      return action('fair', { id, status: next }, fairTransitionText[next].success, true)
+    }
+
+    function exportFair(row) {
+      fileExport('招聘会报名名单-' + row.id, ['报名人', '账号', '报名时间'],
+        (row.attendees || []).map(person => [person.name, person.username, formatDate(person.joined_at)]))
     }
 
     async function downloadApplication(row) {
@@ -532,6 +563,9 @@ export default {
     watch(() => JSON.stringify(data.value.settings || {}), value => { settingsForm.value = JSON.parse(value) }, { immediate: true })
     watch([() => selected.value?.id, currentNote], ([, value]) => { privateNote.value = value }, { immediate: true })
     watch(() => [filters.q, filters.tab, filters.stage, filters.job, filters.role, filters.department, filters.start, filters.end, filters.action], () => { tablePage.value = 1 })
+    watch(fairPageCount, count => {
+      if (route.page === 'fairs') tablePage.value = Math.min(tablePage.value, count)
+    })
     watch([() => selectedChat.value?.job_id, () => selectedChat.value?.candidate_id], () => {
       compose.value = ''
       scrollChat()
@@ -561,6 +595,7 @@ export default {
       todayInterviews, newApplications, recruiterMetrics, rollup, jobRows, candidateRows, adminUsers, companies, fairs, reports, logs, departments,
       unread, unreadNotices, conversations, conversationRows, selectedChat, chatApplicant, approvalList, selected, metrics, chart, pending, pendingItems,
       weekDays, calendarHours, jobOptions, logActions, statusText, roleText, fairText, permissions, stages, jobFields, formatDate, localDate,
+      fairTone, fairPageSize, fairPageCount, fairPages, fairCovers, fairTransitions, fairTransitionText, fairCompanyOptions, saveFair, changeFairStatus, exportFair,
       shiftDay, tone, jobCount, candidateCount, firstName, avatarFor, url, navigate, load, hasPermission, jump, select, chooseChat, send, clear,
       openDialog, closeDialog, saveDraft, approvalChange, publish, changeApplication, setReview, exportDashboard, exportUsers, exportLogs,
       pickTab, toggleNotifications, openCalendar, pagedRows, pageCount, calendarItems, action, showToast, logout: () => emit('logout'),

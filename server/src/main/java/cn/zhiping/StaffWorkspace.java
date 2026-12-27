@@ -1,7 +1,6 @@
 package cn.zhiping;
 
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -12,7 +11,7 @@ import static cn.zhiping.ApiSupport.*;
 @Component
 class StaffWorkspace {
     private static final Map<String, String> ACTION_PERMISSIONS = Map.of(
-            "userStatus", "users", "companyStatus", "companies", "member", "organization", "fair", "fairs",
+            "userStatus", "users", "companyStatus", "companies", "member", "organization",
             "resolve", "reports", "settings", "system");
     private static final Set<String> ACCOUNT_STATUSES = Set.of("ACTIVE", "DISABLED");
     private static final Set<String> COMPANY_STATUSES = Set.of("ACTIVE", "DISABLED", "PENDING", "DECLINED");
@@ -221,7 +220,6 @@ class StaffWorkspace {
         switch (type) {
             case "userStatus" -> { return userStatus(account, body); }
             case "member" -> { return member(account, body); }
-            case "fair" -> { return fair(account, body); }
             case "companyStatus" -> {
                 long id = id(body.get("id"));
                 String status = options(body.get("status"), COMPANY_STATUSES, "企业状态");
@@ -305,41 +303,5 @@ class StaffWorkspace {
                 select permissions from accounts where role='ADMIN' and status='ACTIVE' and id<>?
                 """, String.class, excludingId).stream().anyMatch(p -> store.permissions(p).contains("organization"));
         if (!someoneElse) throw fail(HttpStatus.CONFLICT, "必须保留一位启用且能够管理组织权限的管理员");
-    }
-
-    private Map<String, Object> fair(RecruitmentApi.User actor, Map<String, Object> body) {
-        long id = body.get("id") == null ? 0 : id(body.get("id"));
-        Map<String, Object> current = id == 0 ? Map.of() : store.one("""
-                select title,place,event_time as "time",status from fairs where id=? for update
-                """, id);
-        String title = required(body.getOrDefault("title", current.get("title")), 120, "招聘会名称");
-        String place = required(body.getOrDefault("place", current.get("place")), 240, "招聘会地点");
-        var eventTime = body.get("time") == null && current.get("time") instanceof java.time.LocalDateTime oldTime
-                ? oldTime : time(body.get("time"));
-        String status = options(body.getOrDefault("status", current.get("status")),
-                Set.of("DRAFT", "OPEN", "CLOSED"), "招聘会状态");
-        if (("CLOSED".equals(current.get("status")) && !"CLOSED".equals(status))
-                || ("OPEN".equals(current.get("status")) && "DRAFT".equals(status))) {
-            throw fail(HttpStatus.CONFLICT, "当前招聘会状态不能回退");
-        }
-        if (id == 0) {
-            id = store.insert("insert into fairs (title,place,event_time,status) values (?,?,?,?)", title, place, eventTime, status);
-        } else {
-            store.db.update("update fairs set title=?,place=?,event_time=?,status=? where id=?", title, place, eventTime, status, id);
-        }
-        if (body.get("company_ids") instanceof List<?> companies) {
-            if (companies.size() > 100) throw fail(HttpStatus.BAD_REQUEST, "企业数量超过上限");
-            var companyIds = new LinkedHashSet<Long>();
-            for (Object company : companies) companyIds.add(id(company));
-            store.db.update("delete from fair_companies where fair_id=?", id);
-            for (long company : companyIds) {
-                store.one("select id from companies where id=?", company);
-                store.db.update("insert into fair_companies (fair_id,company_id) values (?,?)", id, company);
-            }
-        } else if (body.containsKey("company_ids")) {
-            throw fail(HttpStatus.BAD_REQUEST, "企业列表格式无效");
-        }
-        store.audit(actor.id(), "保存招聘会：" + status, id);
-        return ok(id);
     }
 }

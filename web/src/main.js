@@ -303,7 +303,10 @@ createApp({
         window.scrollTo(0, target)
         if (splitList.value) splitList.value.scrollTop = splitScrollTop
       })
-      if (initialized.value) loadRoute()
+      if (initialized.value) {
+        if (page.value === 'campus') refreshWorkspace().catch(err => flash(err.message, true))
+        loadRoute()
+      }
     }
 
     async function refreshWorkspace() {
@@ -894,7 +897,15 @@ createApp({
 
     function joinFair(fair) {
       secure(() => run(async () => {
-        await api('/actions/join', 'POST', { id: fair.id })
+        const current = workspace.value.fairs.find(row => sameId(row.id, fair.id))
+        if (current?.joined) return
+        if (current?.status !== 'OPEN') throw new Error('该招聘会已停止报名')
+        try {
+          await api('/actions/join', 'POST', { id: fair.id })
+        } catch (err) {
+          if (err.status === 409) await refreshWorkspace().catch(() => {})
+          throw err
+        }
         await refreshWorkspace()
         flash('报名成功')
       }))

@@ -38,8 +38,8 @@ if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then
     echo '独立通知服务需要 Kafka，请用 --full 启动。' >&2
     exit 1
   fi
-  for name in USERS_TOKEN COMPANIES_TOKEN JOBS_TOKEN RESUMES_TOKEN APPLICATIONS_TOKEN \
-    USERS_PASSWORD COMPANIES_PASSWORD JOBS_PASSWORD RESUMES_PASSWORD APPLICATIONS_PASSWORD; do
+  for name in USERS_TOKEN COMPANIES_TOKEN JOBS_TOKEN RESUMES_TOKEN APPLICATIONS_TOKEN FAIRS_TOKEN \
+    USERS_PASSWORD COMPANIES_PASSWORD JOBS_PASSWORD RESUMES_PASSWORD APPLICATIONS_PASSWORD FAIRS_PASSWORD; do
     if ! grep -q "^${name}=" .env; then
       printf '\n%s=%s\n' "$name" "$(random_hex)" >> .env
     fi
@@ -53,7 +53,7 @@ if [[ -f images.tar.gz ]]; then
   docker load -i images.tar.gz
 else
   targets=(server gateway analytics ai)
-  if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then targets+=(notifications users companies jobs resumes applications); fi
+  if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then targets+=(notifications users companies jobs resumes applications fairs); fi
   docker compose -f compose.yaml -f compose.build.yaml --parallel 1 build "${targets[@]}"
   docker compose pull db redis mongo
 fi
@@ -124,6 +124,15 @@ GRANT INSERT (candidate_id,job_id,resume_snapshot,resume_version,resume_file_id,
 GRANT INSERT (application_id,status,note) ON zhiping.application_events TO 'zhiping_applications'@'%';
 GRANT INSERT (account_id,content) ON zhiping.notice_tasks TO 'zhiping_applications'@'%';
 GRANT INSERT (account_id,action,target) ON zhiping.audit_logs TO 'zhiping_applications'@'%';
+CREATE USER IF NOT EXISTS 'zhiping_fairs'@'%' IDENTIFIED BY '$FAIRS_PASSWORD';
+ALTER USER 'zhiping_fairs'@'%' IDENTIFIED BY '$FAIRS_PASSWORD';
+GRANT SELECT (id,username,display_name,status,role,session_version,permissions) ON zhiping.accounts TO 'zhiping_fairs'@'%';
+GRANT SELECT (id,status) ON zhiping.companies TO 'zhiping_fairs'@'%';
+GRANT SELECT (id,title,place,event_time,status), INSERT (title,place,event_time,status), UPDATE (title,place,event_time,status) ON zhiping.fairs TO 'zhiping_fairs'@'%';
+GRANT SELECT (fair_id,company_id), INSERT (fair_id,company_id), DELETE ON zhiping.fair_companies TO 'zhiping_fairs'@'%';
+GRANT SELECT (fair_id,candidate_id,joined_at), INSERT (fair_id,candidate_id) ON zhiping.fair_members TO 'zhiping_fairs'@'%';
+GRANT SELECT (operation_id,actor_id,fair_id), INSERT (operation_id,actor_id), UPDATE (fair_id) ON zhiping.fair_operations TO 'zhiping_fairs'@'%';
+GRANT INSERT (account_id,action,target) ON zhiping.audit_logs TO 'zhiping_fairs'@'%';
 SQL
 fi
 docker compose up --no-build --pull never -d --wait --wait-timeout 240

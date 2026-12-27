@@ -108,16 +108,46 @@
   </template>
 
   <template v-else-if="route.page === 'fairs'">
-    <div class="s-page-head"><h1>招聘会管理</h1><button class="s-button" @click="openDialog('fair', { status: 'DRAFT' })"><Plus :size="19"/>新建招聘会</button></div>
-    <section class="s-panel s-table-panel"><div class="s-filters s-fair-filters"><div class="s-tabs"><button v-for="[key,label] in [['','全部活动'],['OPEN','报名中'],['DRAFT','草稿'],['CLOSED','已结束']]" :key="key" :class="{ current: filters.tab === key }" @click="pickTab(key)">{{ label }}</button></div><label class="s-search"><Search :size="16"/><input v-model="filters.q" placeholder="搜索招聘会名称或地点" aria-label="搜索招聘会"></label></div>
-      <div class="s-table-wrap"><table class="s-table"><thead><tr><th>招聘会名称</th><th>举办时间</th><th>参会企业</th><th>报名人数</th><th>状态</th><th>操作</th></tr></thead><tbody>
-      <tr v-for="(row,index) in pagedRows(fairs)" :key="row.id">
-        <td><div class="s-inline"><img class="s-fair-image" :src="['/art/office.webp','/art/lounge.webp','/art/room.webp'][index % 3]" alt=""><div><strong>{{ row.title }}</strong><small><MapPin :size="13"/>{{ row.place }}</small></div></div></td>
-        <td>{{ formatDate(row.time) }}</td><td>{{ row.company_ids?.length || 0 }} 家</td><td>{{ row.count || 0 }} 人</td><td><span class="s-state-dot" :class="'s-' + tone(row.status)"></span>{{ fairText[row.status] }}</td>
-        <td><div class="s-row-actions"><button class="s-text" @click="openDialog('fair', { ...row, time: String(row.time).slice(0,16) })">编辑</button><button class="s-text" @click="openDialog('fairList', row)">报名名单</button><button v-if="row.status !== 'CLOSED'" class="s-text" :disabled="busy" @click="action('fair', { id: row.id, status: row.status === 'DRAFT' ? 'OPEN' : 'CLOSED', time: row.time }, row.status === 'DRAFT' ? '招聘会已发布。' : '招聘会报名已结束。')">{{ row.status === 'DRAFT' ? '发布' : '结束' }}</button></div></td>
-      </tr></tbody></table></div>
+    <div class="s-page-head s-fair-head"><h1>招聘会管理</h1><button class="s-button" @click="openDialog('fair', { status: 'DRAFT' })"><Plus :size="20"/>创建招聘会</button></div>
+    <section class="s-panel s-table-panel s-fair-panel">
+      <div class="s-filters s-fair-filters">
+        <div class="s-tabs" role="group" aria-label="招聘会状态">
+          <button v-for="[key,label] in [['','全部活动'], ...Object.entries(fairText)]" :key="key" :class="{ current: filters.tab === key }" :aria-pressed="filters.tab === key" @click="pickTab(key)">{{ label }}</button>
+        </div>
+        <label class="s-search"><Search :size="18"/><input v-model="filters.q" type="search" placeholder="搜索招聘会名称" aria-label="搜索招聘会"></label>
+      </div>
+      <div class="s-table-wrap">
+        <table class="s-table s-fair-table">
+          <thead><tr><th scope="col">招聘会名称</th><th scope="col">举办日期</th><th scope="col">参会企业</th><th scope="col">报名人数</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
+          <tbody>
+            <tr v-for="row in pagedRows(fairs, fairPageSize)" :key="row.id">
+              <td><div class="s-inline s-fair-name"><img class="s-fair-image" :src="fairCovers[(row.id - 1) % fairCovers.length]" alt=""><div><strong>{{ row.title }}</strong><small><MapPin :size="16"/>{{ row.place }}</small></div></div></td>
+              <td>{{ formatDate(row.time).slice(0, 10) || '—' }}</td>
+              <td>{{ row.status === 'DRAFT' && !row.company_ids?.length ? '—' : `${row.company_ids?.length || 0} 家` }}</td>
+              <td>{{ row.status === 'DRAFT' && !row.count ? '—' : `${row.count || 0} 人` }}</td>
+              <td><span class="s-state-dot" :class="'s-' + fairTone[row.status]"></span>{{ fairText[row.status] }}</td>
+              <td>
+                <div class="s-row-actions s-fair-actions">
+                  <button class="s-text" @click="openDialog('fairManage', row)">管理</button>
+                  <button class="s-text" @click="openDialog('fairList', row)">查看数据</button>
+                  <button class="s-text" @click="openDialog('fair', row)">编辑</button>
+                  <button class="s-text s-fair-more" :popovertarget="'fair-more-' + row.id">更多<ChevronDown :size="14"/></button>
+                  <div :id="'fair-more-' + row.id" class="s-fair-popover" popover @click="$event.currentTarget.hidePopover()">
+                    <button v-for="next in fairTransitions[row.status]" :key="next" class="s-text" :disabled="busy" @click="openDialog('fairTransition', { ...row, next })">{{ fairTransitionText[next].title }}</button>
+                    <button class="s-text" @click="exportFair(row)"><Download :size="15"/>导出报名名单</button>
+                  </div>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <div v-if="!fairs.length" class="s-empty"><Calendar :size="34"/>暂无符合条件的招聘会<button class="s-text" @click="clear">查看全部</button></div>
-      <div class="s-pagination"><span>共 {{ fairs.length }} 场</span><button class="s-icon-button" :disabled="tablePage <= 1" aria-label="上一页" @click="tablePage--"><ChevronLeft :size="16"/></button><b>{{ tablePage }}</b><button class="s-icon-button" :disabled="tablePage >= pageCount(fairs)" aria-label="下一页" @click="tablePage++"><ChevronRight :size="16"/></button></div>
+      <nav v-if="fairs.length" class="s-pagination s-fair-pagination" aria-label="招聘会分页">
+        <button class="s-icon-button" :disabled="tablePage <= 1" aria-label="上一页" @click="tablePage--"><ChevronLeft :size="16"/></button>
+        <button v-for="number in fairPages" :key="number" class="s-icon-button" :aria-label="'第 ' + number + ' 页'" :aria-current="number === tablePage ? 'page' : undefined" @click="tablePage = number">{{ number }}</button>
+        <button class="s-icon-button" :disabled="tablePage >= fairPageCount" aria-label="下一页" @click="tablePage++"><ChevronRight :size="16"/></button>
+      </nav>
     </section>
   </template>
 

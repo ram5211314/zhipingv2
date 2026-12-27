@@ -1,6 +1,9 @@
 package cn.zhiping;
 
+import cn.zhiping.fairs.core.FairStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.UUID;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -17,7 +20,7 @@ import static cn.zhiping.RecruitmentApi.requireRole;
 @RequestMapping(path = "/api", headers = "X-Zhiping-Request=web")
 class WorkspaceApi {
     private static final Set<String> CANDIDATE_ACTIONS = Set.of(
-            "favorite", "history", "follow", "join", "profile", "report");
+            "favorite", "history", "follow", "profile", "report");
     private static final Set<String> RECRUITER_ACTIONS = Set.of(
             "approval", "approve", "jobStatus", "editJob", "interview", "cancelInterview", "note");
     private final RecruitmentApi recruitment;
@@ -28,9 +31,11 @@ class WorkspaceApi {
     private final NotificationClient notifications;
     private final DirectoryClient directory;
     private final ResumeReader resumes;
+    private final FairService fairs;
 
     WorkspaceApi(RecruitmentApi recruitment, ApiSupport store, StaffWorkspace staff, ObjectMapper mapper,
-                 NotificationClient notifications, DirectoryClient directory, ResumeReader resumes) {
+                 NotificationClient notifications, DirectoryClient directory, ResumeReader resumes, FairService fairs) {
+        this.fairs = fairs;
         this.resumes = resumes;
         this.directory = directory;
         this.notifications = notifications;
@@ -57,7 +62,12 @@ class WorkspaceApi {
         var listings = manageCompanies ? null : directory.listings();
         result.put("companies", listings == null ? companies(manageCompanies) : listings);
         result.put("companySource", listings == null ? "database" : "companies-service");
-        result.put("fairs", fairs(account, permissions.contains("fairs")));
+        boolean manageFairs = permissions.contains("fairs");
+        var viewer = account != null && (manageFairs || "CANDIDATE".equals(account.role()))
+                ? fairActor(request, account, manageFairs) : null;
+        var events = fairs.list(viewer);
+        result.put("fairs", events.value());
+        result.put("fairSource", events.source());
         if (account == null) {
             return result;
         }
@@ -116,31 +126,43 @@ class WorkspaceApi {
                 + " from companies" + filter + " order by id");
     }
 
-    private List<Map<String, Object>> fairs(RecruitmentApi.User account, boolean manage) {
-        var rows = store.rows("select id,title,place,event_time as \"time\",status from fairs"
-                + (manage ? "" : " where status='OPEN'") + " order by event_time, id");
-        for (var fair : rows) {
-            Object fairId = fair.get("id");
-            var sql = """
-                    select f.company_id from fair_companies f join companies c on c.id = f.company_id
-                    where f.fair_id = ?
-                    """;
-            fair.put("company_ids", store.db.queryForList(sql + (manage ? "" : " and c.status='ACTIVE'")
-                    + " order by f.company_id", Long.class, fairId));
-            fair.put("joined", account != null && store.db.queryForObject(
-                    "select count(*) from fair_members where fair_id = ? and candidate_id = ?",
-                    Long.class, fairId, account.id()) > 0);
-            fair.put("count", store.db.queryForObject("select count(*) from fair_members where fair_id = ?",
-                    Long.class, fairId));
-            if (manage) {
-                fair.put("attendees", store.rows("""
-                        select a.id,a.display_name as name,a.username,f.joined_at
-                        from fair_members f join accounts a on a.id = f.candidate_id
-                        where f.fair_id = ? order by f.joined_at,a.id
-                        """, fairId));
-            }
+    private FairStore.Actor fairActor(HttpServletRequest request, RecruitmentApi.User account, boolean manage) {
+        var session = request.getSession(false);
+        if (session == null || !(session.getAttribute("accountVersion") instanceof Long version)) {
+            throw fail(HttpStatus.UNAUTHORIZED, "请重新登录");
         }
-        return rows;
+        return new FairStore.Actor(account.id(), version, manage);
+    }
+
+    // Do not hold a transaction or account lock open across the network call.
+    @PostMapping(path = "/actions/join", consumes = "application/json")
+    Map<String, Object> register(@RequestBody Map<String, Object> body, HttpServletRequest request,
+                                 HttpServletResponse response) {
+        var actor = fairActor(request, recruitment.role(request, "CANDIDATE"), false);
+        var reply = fairs.join(new FairStore.Registration(actor, id(body.get("id"))));
+        response.setHeader("X-Fair-Source", reply.source());
+        return ok(reply.value().id());
+    }
+
+    @PostMapping(path = "/actions/fair", consumes = "application/json")
+    Map<String, Object> saveFair(@RequestBody Map<String, Object> body, HttpServletRequest request,
+                                HttpServletResponse response) {
+        var actor = fairActor(request, recruitment.permission(request, "fairs"), true);
+        List<Long> companies = null;
+        if (body.containsKey("company_ids")) {
+            if (!(body.get("company_ids") instanceof List<?> ids) || ids.size() > 100) {
+                throw fail(HttpStatus.BAD_REQUEST, "企业列表格式无效或超过 100 家");
+            }
+            companies = ids.stream().map(ApiSupport::id).toList();
+        }
+        var save = new FairStore.Save(actor, UUID.randomUUID(), body.get("id") == null ? null : id(body.get("id")),
+                body.containsKey("title") ? required(body.get("title"), 120, "招聘会名称") : null,
+                body.containsKey("place") ? required(body.get("place"), 240, "招聘会地点") : null,
+                body.get("time") == null ? null : time(body.get("time")),
+                body.containsKey("status") ? required(body.get("status"), 20, "招聘会状态") : null, companies);
+        var reply = fairs.save(save);
+        response.setHeader("X-Fair-Source", reply.source());
+        return ok(reply.value().id());
     }
 
     private void candidateWorkspace(RecruitmentApi.User account, Map<String, Object> result) {
@@ -203,18 +225,6 @@ class WorkspaceApi {
                     store.db.update("insert into company_follows (candidate_id,company_id) values (?,?)", candidate, company);
                 }
                 return ok(company);
-            }
-            case "join" -> {
-                long fair = id(body.get("id"));
-                var record = store.one("select status from fairs where id=? for update", fair);
-                if (!"OPEN".equals(record.get("status"))) {
-                    throw fail(HttpStatus.CONFLICT, "该招聘会未开放报名");
-                }
-                store.db.update("""
-                        insert into fair_members (fair_id,candidate_id) values (?,?)
-                        on duplicate key update joined_at=joined_at
-                        """, fair, candidate);
-                return ok(fair);
             }
             case "profile" -> store.db.update("""
                     insert into candidate_profiles (candidate_id,data) values (?,?) on duplicate key update data=values(data)

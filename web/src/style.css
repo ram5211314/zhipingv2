@@ -195,6 +195,11 @@ body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans
 .c-channel-overseas { justify-content: space-between; padding: 32px; background: linear-gradient(110deg, #d6e9ff, #a3caff); color: #174384; }
 .c-fair { padding: 15px; }
 .c-fair p { display: flex; gap: 6px; align-items: center; color: #4e5e73; }
+.c-fair-head h3 { overflow-wrap: anywhere; }
+.c-fair-state { flex: none; white-space: nowrap; border-radius: 4px; padding: 2px 7px; color: #0649df; background: #eaf2ff; font-size: 12px; }
+.c-fair-state.c-fair-live { color: #137652; background: #e8f8ef; }
+.c-fair-state.c-fair-closed { color: #53647e; background: #eef2f7; }
+.c-fair-joined { color: #137652; font-weight: 600; }
 
 .c-company-filters { padding: 14px 18px 0; margin-bottom: 12px; }
 .c-company-page-head h1 { margin-bottom: 8px; }

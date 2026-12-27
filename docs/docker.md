@@ -51,7 +51,7 @@ MySQL 存储附件元数据、正式简历和解析任务。旧 BLOB 仍可读�
 
 ## 用户、企业、职位、简历、统计、通知服务与 Nacos
 
-完整模式共 17 个容器。在十容器模式基础上增加独立用户、企业、职位、简历、投递和通知服务（各限 448 MiB）和单节点 Nacos（限 896 MiB）。Windows 和七服务模式仍由主服务处理身份、企业、职位、简历、投递和通知。完整模式在维护终端执行以下命令。每次打开新终端时重新设置 COMPOSE_FILE。
+完整模式共 18 个容器。在十容器模式基础上增加独立用户、企业、职位、简历、投递、招聘会和通知服务（各限 448 MiB）和单节点 Nacos（限 896 MiB）。Windows 和七服务模式仍由主服务处理身份、企业、职位、简历、投递、招聘会和通知。完整模式在维护终端执行以下命令。每次打开新终端时重新设置 COMPOSE_FILE。
 
 ```bash
 export COMPOSE_FILE=compose.yaml:compose.search.yaml:compose.tasks.yaml:compose.discovery.yaml
@@ -59,13 +59,13 @@ bash deploy/start.sh --full
 docker compose ps
 ```
 
-完整模式下 MySQL 的连接上限为 60。单实例主服务连接池上限为 8，七个独立服务各为 4，合计最多 36。应用最少保留 9 个空闲连接。剩余容量用于健康检查、备份及维护。增加服务副本时需要重新计算总量。
+完整模式下 MySQL 的连接上限为 60。单实例主服务连接池上限为 8，八个独立服务各为 4，合计最多 40。应用最少保留 10 个空闲连接。剩余容量用于健康检查、备份及维护。增加服务副本时需要重新计算总量。
 
 通知服务可单独运行 `mvn -f notifications/pom.xml package` 构建。专用账号 zhiping_notice 仅能读取和删除待发任务、读取和插入通知、更新已读字段。主服务从登录会话取得账号编号，使用内部令牌访问通知接口。单条已读操作按账号过滤，全部已读与聊天消息仍在主服务的同一事务中修改。
 
 通知服务通过 Nacos 3 的客户端 API 注册并续约。主服务每 3 秒获取健康实例，仅接受与专用网络别名匹配的地址。注册中心不可用时缓存最多保留 10 秒。独立服务无法访问时，历史通知与已读操作回退到同一 MySQL，新通知保留在任务表，恢复后按任务编号补发。登录后查询 /api/workspace，noticeSource 为 notifications-service 表示独立读取，为 database 表示数据库读取。
 
-七个独立服务共用 discovery 目录下的注册代码。统计服务可在仓库根目录运行 `mvn -f analytics/pom.xml package` 单独构建。完整模式从 Nacos 获取 zhiping-analytics 的健康实例，七服务模式继续使用固定内网地址，Windows 轻量版直接在主服务计算。
+八个独立服务共用 discovery 目录下的注册代码。统计服务可在仓库根目录运行 `mvn -f analytics/pom.xml package` 单独构建。完整模式从 Nacos 获取 zhiping-analytics 的健康实例，七服务模式继续使用固定内网地址，Windows 轻量版直接在主服务计算。
 
 管理端的 stats.source 和招聘端的 recruiterStats.source 分别表示统计来源。analytics-service 代表独立服务，database 代表主服务查询数据库。两个服务各自维护发现缓存。统计服务不可用时，通知仍能独立投递。恢复后主服务自动切回。统计账号仅获授权读取聚合所需的列，不能读取简历正文及面试地点。更新原有部署请按原模式重新执行启动脚本，补充统计账号的只读列权限。
 
@@ -82,6 +82,10 @@ docker compose ps
 投递服务可在根目录执行 `mvn -f applications/pom.xml package` 构建。完整模式启动脚本补齐 `APPLICATIONS_TOKEN` 和 `APPLICATIONS_PASSWORD`。内网端口为 8098。数据库账号 `zhiping_applications` 只能查询指定列、写入投递及对应事件、待发通知、审计记录，更新权限仅限投递的状态和更新时间。账号不能读取投递快照正文、密码哈希或附件字节。
 
 投递提交、本人投递列表、企业申请人列表和进度更新的响应头 `X-Application-Source` 为 `applications-service` 或 `database`。企业列表支持 `status` 和 `job_id` 联合筛选。投递服务停机时主服务在同一业务库处理请求，简历快照仍可独立查询。服务恢复并重新发现后自动切回。内部令牌不匹配时返回 503，业务拒绝按原状态码返回。重复提交不会覆盖之前的快照。安排面试仍走主服务的日历事务。
+
+招聘会服务可在仓库根目录执行 `mvn -f fairs/pom.xml package` 构建。执行 `bash deploy/start.sh --full` 时保留原数据卷和 .env，启动脚本补齐 `FAIRS_TOKEN` 和 `FAIRS_PASSWORD`。主服务初始化 `fair_operations` 后，脚本为 `zhiping_fairs` 授予指定表和字段的权限。仅通过内网 `fairs-rpc:8099` 调用。该账号可维护参会企业关系，不能删除场次、报名或审计记录。
+
+检查 `GET /api/workspace` 的 `fairSource` 以及 `POST /api/actions/fair` 和 `POST /api/actions/join` 的 `X-Fair-Source`。正常为 `fairs-service`，停机或超时后为 `database`。恢复后自动切回。内部鉴权失败不会触发数据库重试。可以用虚构场次验证停机期间发布和报名，恢复后人数及名单应保持一致。
 
 检查招聘账号的 /api/workspace 返回值。identitySource 为 users-service 表示用户查询走独立服务，companySource 为 companies-service 表示公开企业目录走独立服务，database 表示直接查询业务库。服务停机时，主服务仍须逐次校验账号状态、会话版本、企业归属和企业状态。没有缓存授权结果。账号或企业停用后，恢复启用也需要重新登录。升级前的旧会话没有角色和企业标记，升级后首次访问需重新登录。
 

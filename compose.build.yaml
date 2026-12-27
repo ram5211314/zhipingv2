@@ -17,6 +17,9 @@ services:
   applications:
     build: {context: ., target: applications}
     image: zhipingv2/applications:local
+  fairs:
+    build: {context: ., target: fairs}
+    image: zhipingv2/fairs:local
   analytics:
     build: {context: ., target: analytics}
   ai:

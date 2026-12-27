@@ -67,6 +67,14 @@ COPY server/src/main/java/cn/zhiping/applications/core/ /src/server/src/main/jav
 RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
     mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
 
+FROM maven-base AS fairs-build
+WORKDIR /src/fairs
+COPY fairs/ ./
+COPY discovery/src/ /src/discovery/src/
+COPY server/src/main/java/cn/zhiping/fairs/core/ /src/server/src/main/java/cn/zhiping/fairs/core/
+RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
+    mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
+
 FROM maven-base AS gateway-build
 WORKDIR /src/gateway
 COPY gateway/ ./
@@ -111,6 +119,10 @@ EXPOSE 8097
 FROM java-base AS applications
 COPY --from=applications-build /src/applications/target/applications-service-*.jar /app/app.jar
 EXPOSE 8098
+
+FROM java-base AS fairs
+COPY --from=fairs-build /src/fairs/target/fairs-service-*.jar /app/app.jar
+EXPOSE 8099
 
 FROM java-base AS gateway
 COPY --from=gateway-build /src/gateway/target/gateway-*.jar /app/app.jar

@@ -18,6 +18,7 @@ import org.springframework.web.client.RestClient;
 @Component
 class ServiceDiscovery {
     enum Service {
+        FAIRS("zhiping-fairs", "fairs-rpc", 8099),
         APPLICATIONS("zhiping-applications", "applications-rpc", 8098),
         RESUMES("zhiping-resumes", "resumes-rpc", 8097),
         JOBS("zhiping-jobs", "jobs-rpc", 8096),

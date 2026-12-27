@@ -14,6 +14,7 @@ services:
       ZHIPING_JOBS_TOKEN: "${JOBS_TOKEN:?Run bash deploy/start.sh --full first}"
       ZHIPING_RESUMES_TOKEN: "${RESUMES_TOKEN:?Run bash deploy/start.sh --full first}"
       ZHIPING_APPLICATIONS_TOKEN: "${APPLICATIONS_TOKEN:?Run bash deploy/start.sh --full first}"
+      ZHIPING_FAIRS_TOKEN: "${FAIRS_TOKEN:?Run bash deploy/start.sh --full first}"
     networks: [registry]
 
   analytics:
@@ -212,6 +213,35 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8098/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+    logging: *logs
+
+  fairs:
+    image: zhipingv2/fairs:local
+    restart: unless-stopped
+    networks:
+      database: {}
+      registry:
+        aliases: [fairs-rpc]
+    mem_limit: 448m
+    environment:
+      <<: *service-pool
+      JAVA_TOOL_OPTIONS: "-Xms48m -Xmx192m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai"
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "8099"
+      ZHIPING_NACOS_URL: http://nacos:8848
+      ZHIPING_FAIRS_TOKEN: "${FAIRS_TOKEN:?Run bash deploy/start.sh --full first}"
+      ZHIPING_MYSQL_USER: zhiping_fairs
+      ZHIPING_MYSQL_PASSWORD: "${FAIRS_PASSWORD:?Run bash deploy/start.sh --full first}"
+      ZHIPING_MYSQL_URL: "jdbc:mysql://db:3306/zhiping?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai&sslMode=REQUIRED"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8099/health"]
       interval: 10s
       timeout: 5s
       start_period: 30s

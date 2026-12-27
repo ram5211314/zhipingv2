@@ -164,6 +164,14 @@ create table if not exists fairs (
     event_time timestamp not null,
     status varchar(20) not null
 );
+create table if not exists fair_operations (
+    operation_id varchar(36) primary key,
+    actor_id bigint not null,
+    fair_id bigint,
+    foreign key (actor_id) references accounts(id),
+    foreign key (fair_id) references fairs(id)
+);
+
 create table if not exists fair_companies (
     fair_id bigint not null references fairs(id),
     company_id bigint not null references companies(id),

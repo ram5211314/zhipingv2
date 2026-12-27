@@ -124,7 +124,13 @@
         <div v-else class="c-channel-hero c-channel-overseas"><div><h1>海外招聘</h1><p>发现海外岗位与跨境业务机会。</p><button type="button" class="c-btn c-primary" @click="clearFilters(); filters.channel = '海外招聘'; search('')">筛选海外职位 <ico name="arrow" /></button></div><ico name="globe" :size="100" /></div>
         <template v-if="page === 'campus'">
           <h2>招聘会</h2>
-          <div class="c-card-grid"><article v-for="fair in workspace.fairs" :key="fair.id" class="c-panel c-fair"><h3>{{ fair.title }}</h3><p><ico name="calendar" /> {{ date(fair.time) }}</p><p><ico name="pin" /> {{ fair.place }}</p><div class="c-row"><span>{{ fair.count || 0 }} 人报名</span><button type="button" class="c-btn c-primary" :disabled="fair.joined || fair.status !== 'OPEN'" @click="joinFair(fair)">{{ fair.joined ? '已报名' : fair.status === 'OPEN' ? '立即报名' : '已结束' }}</button></div></article></div>
+          <div class="c-card-grid">
+            <article v-for="fair in workspace.fairs" :key="fair.id" class="c-panel c-fair">
+              <div class="c-row c-fair-head"><h3>{{ fair.title }}</h3><span class="c-fair-state" :class="{ 'c-fair-live': fair.status === 'LIVE', 'c-fair-closed': fair.status === 'CLOSED' }">{{ ({ OPEN: '报名中', LIVE: '进行中', CLOSED: '已结束' })[fair.status] }}</span></div>
+              <p><ico name="calendar" /> {{ date(fair.time) }}</p><p><ico name="pin" /> {{ fair.place }}</p>
+              <div class="c-row"><span>{{ fair.count || 0 }} 人报名</span><span v-if="fair.joined" class="c-fair-joined">已报名</span><button v-else-if="fair.status === 'OPEN'" type="button" class="c-btn c-primary" :disabled="busy" @click="joinFair(fair)">立即报名</button></div>
+            </article>
+          </div>
           <div v-if="!workspace.fairs.length" class="c-panel c-empty">暂无招聘会</div>
         </template>
         <h2>{{ page === 'campus' ? '校招职位' : '海外职位' }}</h2>

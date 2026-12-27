@@ -51,8 +51,9 @@
         <h2 id="staff-dialog-title">{{ ({
           employer: '企业信息', account: '账户信息', help: '帮助中心', approval: '新建用人申请', preview: '职位预览',
           closeJob: '关闭职位', rejectCandidate: '确认不合适', hireCandidate: '确认录用', interview: modal.id ? '调整面试' : '安排面试',
-          interviewDetail: '面试详情', sharedResume: '已分享的在线简历', user: '用户详情', userState: modal.next === 'ACTIVE' ? '启用用户' : '停用用户', fair: modal.id ? '编辑招聘会' : '新建招聘会',
-          fairList: '报名名单', member: '编辑角色权限', audit: '操作日志详情',
+          interviewDetail: '面试详情', sharedResume: '已分享的在线简历', user: '用户详情', userState: modal.next === 'ACTIVE' ? '启用用户' : '停用用户', fair: modal.id ? '编辑招聘会' : '创建招聘会',
+          fairManage: '管理招聘会', fairList: '招聘会数据', fairTransition: fairTransitionText[modal.next]?.title,
+          member: '编辑角色权限', audit: '操作日志详情',
         })[dialog] }}</h2>
         <button class="s-clean" aria-label="关闭弹窗" @click="closeDialog"><X :size="22"/></button>
       </div>
@@ -91,14 +92,40 @@
         <label>{{ modal.name }} · 变更原因<textarea v-model.trim="modal.reason" required rows="4" maxlength="500" placeholder="请输入启用或停用的原因"></textarea></label>
         <div class="s-dialog-actions"><button type="button" class="s-button s-outline" @click="closeDialog">取消</button><button class="s-button" :disabled="busy">确认</button></div>
       </form>
-      <form v-if="dialog === 'fair'" class="s-form" @submit.prevent="action('fair', { id: modal.id, title: modal.title, place: modal.place, time: modal.time, status: modal.status || 'DRAFT', company_ids: modal.company_ids }, '招聘会已保存。', true)">
-        <label>招聘会名称<input v-model.trim="modal.title" required maxlength="100" placeholder="请输入活动名称"></label>
-        <div class="s-form-grid"><label>举办时间<input v-model="modal.time" type="datetime-local" required></label><label>举办地点<input v-model.trim="modal.place" required maxlength="200" placeholder="请输入活动地点"></label></div>
-        <label>活动状态<select v-model="modal.status"><option v-if="!modal.id || modal.originalStatus === 'DRAFT'" value="DRAFT">草稿</option><option v-if="modal.originalStatus !== 'CLOSED'" value="OPEN">发布并开放报名</option><option value="CLOSED">结束报名</option></select></label>
-        <fieldset><legend>参会企业</legend><label v-for="company in (data.companies || []).filter(row => row.status === 'ACTIVE' || modal.company_ids.includes(row.id))" :key="company.id" class="s-checkbox"><input type="checkbox" v-model="modal.company_ids" :value="company.id">{{ company.name }}</label><small v-if="!data.companies?.length" class="s-muted">暂无可选企业</small></fieldset>
-        <div class="s-dialog-actions"><button type="button" class="s-button s-outline" @click="closeDialog">取消</button><button class="s-button" :disabled="busy">保存</button></div>
+      <form v-if="dialog === 'fair'" class="s-form" @submit.prevent="saveFair">
+        <label>招聘会名称<input v-model.trim="modal.title" required maxlength="120" placeholder="请输入活动名称"></label>
+        <div class="s-form-grid"><label>举办时间<input v-model="modal.time" type="datetime-local" required></label><label>举办地点<input v-model.trim="modal.place" required maxlength="240" placeholder="请输入活动地点"></label></div>
+        <p class="s-muted">活动状态 · {{ fairText[modal.status] }}</p>
+        <fieldset><legend>参会企业</legend><label v-for="company in fairCompanyOptions" :key="company.id" class="s-checkbox"><input type="checkbox" v-model="modal.company_ids" :value="company.id">{{ company.name }}</label><small v-if="!fairCompanyOptions.length" class="s-muted">暂无可选企业</small></fieldset>
+        <div class="s-dialog-actions"><button type="button" class="s-button s-outline" @click="closeDialog">取消</button><button class="s-button" :disabled="busy">{{ modal.id ? '保存' : '保存草稿' }}</button></div>
       </form>
-      <div v-if="dialog === 'fairList'"><p class="s-muted">{{ modal.title }} · {{ modal.count || 0 }} 人报名</p><table class="s-table"><thead><tr><th>报名人</th><th>账号</th><th>报名时间</th></tr></thead><tbody><tr v-for="person in modal.attendees" :key="person.id"><td>{{ person.name }}</td><td>{{ person.username }}</td><td>{{ formatDate(person.joined_at) }}</td></tr><tr v-if="!modal.attendees?.length"><td colspan="3">暂无报名记录</td></tr></tbody></table></div>
+      <div v-if="dialog === 'fairManage'" class="s-form">
+        <h3>{{ modal.title }}</h3>
+        <dl class="s-details">
+          <dt>活动状态</dt><dd><span class="s-state-dot" :class="'s-' + fairTone[modal.status]"></span>{{ fairText[modal.status] }}</dd>
+          <dt>举办时间</dt><dd>{{ formatDate(modal.time) }}</dd>
+          <dt>举办地点</dt><dd>{{ modal.place }}</dd>
+        </dl>
+        <div class="s-dialog-actions s-fair-dialog-actions">
+          <button class="s-button s-outline" @click="closeDialog">关闭</button>
+          <button v-for="next in fairTransitions[modal.status]" :key="next" class="s-button" :class="{ 's-danger': next === 'CLOSED' }" :disabled="busy" @click="openDialog('fairTransition', { ...modal, next })">{{ fairTransitionText[next].title }}</button>
+        </div>
+      </div>
+      <form v-if="dialog === 'fairTransition'" class="s-form" @submit.prevent="changeFairStatus">
+        <p><strong>{{ modal.title }}</strong></p>
+        <p>{{ fairTransitionText[modal.next].description }}</p>
+        <div class="s-dialog-actions">
+          <button type="button" class="s-button s-outline" @click="openDialog('fairManage', modal)">取消</button>
+          <button class="s-button" :class="{ 's-danger': modal.next === 'CLOSED' }" :disabled="busy">{{ fairTransitionText[modal.next].confirm }}</button>
+        </div>
+      </form>
+      <div v-if="dialog === 'fairList'" class="s-form">
+        <h3>{{ modal.title }}</h3>
+        <dl class="s-details"><dt>参会企业</dt><dd>{{ modal.company_ids.length }} 家</dd><dt>报名人数</dt><dd>{{ modal.count || 0 }} 人</dd></dl>
+        <h3>报名名单</h3>
+        <div class="s-table-wrap"><table class="s-table s-fair-attendees"><thead><tr><th>报名人</th><th>账号</th><th>报名时间</th></tr></thead><tbody><tr v-for="person in modal.attendees" :key="person.id"><td>{{ person.name }}</td><td>{{ person.username }}</td><td>{{ formatDate(person.joined_at) }}</td></tr><tr v-if="!modal.attendees?.length"><td colspan="3">暂无报名记录</td></tr></tbody></table></div>
+        <div class="s-dialog-actions"><button class="s-button s-outline" @click="exportFair(modal)"><Download :size="17"/>导出报名名单</button></div>
+      </div>
       <form v-if="dialog === 'member'" class="s-form" @submit.prevent="action('member', { id: modal.id, department: modal.department, permissions: modal.permissions }, '成员权限已保存。', true)">
         <p>{{ modal.name }} · {{ roleText[modal.role] }}</p>
         <label>所属部门<input v-model.trim="modal.department" maxlength="80" placeholder="请输入所属部门"></label>

@@ -35,6 +35,10 @@
 !applications/pom.xml
 !applications/src/
 !applications/src/**
+!fairs/
+!fairs/pom.xml
+!fairs/src/
+!fairs/src/**
 !server/
 !server/pom.xml
 !server/src/

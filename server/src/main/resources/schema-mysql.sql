@@ -185,6 +185,14 @@ create table if not exists fairs (
     status varchar(20) not null
 ) engine=InnoDB default charset=utf8mb4;
 
+create table if not exists fair_operations (
+    operation_id varchar(36) primary key,
+    actor_id bigint not null,
+    fair_id bigint,
+    foreign key (actor_id) references accounts(id),
+    foreign key (fair_id) references fairs(id)
+) engine=InnoDB default charset=utf8mb4;
+
 create table if not exists fair_companies (
     fair_id bigint not null,
     company_id bigint not null,

@@ -54,6 +54,8 @@ async function check(base) {
     });
     if (r.headers.has("set-cookie") && actor) cookies[actor] = r.headers.get("set-cookie").split(";")[0];
     const data = raw ? await r.text() : await r.json();
+    if (r.ok && ["/actions/join","/actions/fair"].includes(path)) assert.equal(r.headers.get("X-Fair-Source"),"database");
+    if (r.ok && path === "/workspace") assert.equal(data.fairSource,"database");
     if (r.ok && /^\/(?:jobs\/\d+\/applications|applications|recruiter\/applications(?:\/\d+)?)(?:\?|$)/.test(path)) {
       assert.equal(r.headers.get("X-Application-Source"), "database");
     }
@@ -182,6 +184,32 @@ async function check(base) {
   await action("join",C,{id:pub.fairs[0].id});
   await action("join",C,{id:pub.fairs[0].id});
   assert.equal((await get("/workspace",C)).fairs[0].count,1);
+  const fairDraft = {title:"虚构高校双选会",place:"线上",time:future(6)+"T14:00",status:"DRAFT",
+    company_ids:[qinghe.companyId,qinghe.companyId,xinghe.companyId]};
+  await action("fair",Q,fairDraft,403);
+  const {id:fairId} = await action("fair",A,fairDraft);
+  const fairFor = async actor => (await get("/workspace",actor)).fairs.find(row=>row.id===fairId);
+  assert.equal(await fairFor(C),undefined);
+  await action("join",C,{id:fairId},409);
+  await action("fair",A,{id:fairId,status:"LIVE"},409);
+  await action("fair",A,{id:fairId,status:"OPEN",company_ids:[9999999]},404);
+  assert.equal((await fairFor(A)).status,"DRAFT");
+  assert.equal((await fairFor(A)).company_ids.length,2);
+  await action("fair",A,{id:fairId,status:"OPEN"});
+  await action("join",Q,{id:fairId},403);
+  await Promise.all([1,2,3,4].map(()=>action("join",C,{id:fairId,candidate_id:admin.id})));
+  assert.deepEqual((await fairFor(A)).attendees.map(person=>person.id),[candidate.id]);
+  assert.equal((await fairFor(C)).joined,true);
+  assert.equal((await fairFor(Q)).attendees,undefined);
+  await action("fair",A,{id:fairId,status:"LIVE"});
+  assert.equal((await fairFor()).status,"LIVE");
+  await action("join",C,{id:fairId},409);
+  await action("fair",A,{id:fairId,status:"OPEN"},409);
+  await action("fair",A,{id:fairId,status:"CLOSED"});
+  assert.equal(await fairFor(C),undefined);
+  await action("fair",A,{id:fairId,status:"OPEN"},409);
+  assert.equal((await fairFor(A)).count,1);
+  console.log("PASS fair lifecycle, rollback, concurrent joins and private attendees");
   console.log("PASS versions, immutable per-company snapshots, retries, notes, favorites, fairs");
 
   await action("message",C,{job_id:qingheJob.id,content:"共享简历",share_resume:true,version:current.version});
