@@ -6,6 +6,7 @@ services:
       ZHIPING_NOTIFICATION_TOKEN: "${NOTIFICATION_TOKEN:?Run bash deploy/start.sh --full first}"
       ZHIPING_USERS_TOKEN: "${USERS_TOKEN:?Run bash deploy/start.sh --full first}"
       ZHIPING_COMPANIES_TOKEN: "${COMPANIES_TOKEN:?Run bash deploy/start.sh --full first}"
+      ZHIPING_JOBS_TOKEN: "${JOBS_TOKEN:?Run bash deploy/start.sh --full first}"
     networks: [registry]
 
   analytics:
@@ -114,6 +115,34 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8095/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+    logging: *logs
+
+  jobs:
+    image: zhipingv2/jobs:local
+    restart: unless-stopped
+    networks:
+      database: {}
+      registry:
+        aliases: [jobs-rpc]
+    mem_limit: 448m
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms48m -Xmx192m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai"
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "8096"
+      ZHIPING_NACOS_URL: http://nacos:8848
+      ZHIPING_JOBS_TOKEN: "${JOBS_TOKEN:?Run bash deploy/start.sh --full first}"
+      ZHIPING_MYSQL_USER: zhiping_jobs
+      ZHIPING_MYSQL_PASSWORD: "${JOBS_PASSWORD:?Run bash deploy/start.sh --full first}"
+      ZHIPING_MYSQL_URL: "jdbc:mysql://db:3306/zhiping?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai&sslMode=REQUIRED"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8096/health"]
       interval: 10s
       timeout: 5s
       start_period: 30s

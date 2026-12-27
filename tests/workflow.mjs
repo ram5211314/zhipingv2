@@ -54,6 +54,14 @@ async function check(base) {
     });
     if (r.headers.has("set-cookie") && actor) cookies[actor] = r.headers.get("set-cookie").split(";")[0];
     const data = raw ? await r.text() : await r.json();
+    if (method === "GET" && r.ok && /^\/jobs(?:[/?]|$)/.test(path)) {
+      assert.equal(r.headers.get("X-Job-Source"), "database");
+      const rows = Array.isArray(data) ? data : data.items ?? [data];
+      for (const job of rows) {
+        assert.equal(job.status, "OPEN");
+        assert.ok(!("approval_id" in job) && !("review_note" in job));
+      }
+    }
     assert.ok([status].flat().includes(r.status), r.status + " " + method + " " + path + " " + JSON.stringify(data).slice(0, 250));
     if (r.status >= 400) assert.equal(typeof data.message, "string");
     return data;
@@ -201,6 +209,12 @@ async function check(base) {
   await patch("/admin/jobs/"+created.id,A,{status:"OPEN",note:"通过"});
   await patch("/admin/jobs/"+created.id,A,{status:"OPEN",note:"重复"},409);
   assert.equal((await get("/jobs/"+created.id)).district,"西湖区");
+  const managed = (await get("/recruiter/jobs",Q)).find(job=>job.id===created.id);
+  assert.equal(managed.approval_id, approval.id);
+  assert.equal(managed.review_note, "通过");
+  const listed = await get("/jobs?q="+encodeURIComponent("验收职位")+"&company_id="+qinghe.companyId);
+  assert.deepEqual(listed.map(job=>job.id), [created.id]);
+  assert.deepEqual(await get("/jobs?q="+encodeURIComponent("验收职位")+"&company_id="+xinghe.companyId), []);
   assert.equal((await query("验收职位")).items[0]?.id, created.id);
   const a3 = await post("/jobs/"+created.id+"/applications",C,{file_id:uploaded.id});
   assert.equal(await request("/applications/"+a3.id+"/file",{actor:Q,raw:true}),"附件简历演示");
@@ -228,6 +242,8 @@ async function check(base) {
   await post("/session","idleCandidate",{username:C,password:"demo-zhire"});
   await action("companyStatus",A,{id:xinghe.companyId,status:"DISABLED",reason:"验收停用"});
   await get("/jobs/"+xingheJob.id,undefined,404);
+  assert.deepEqual(await get("/jobs?company_id="+xinghe.companyId), []);
+  assert.deepEqual((await query("", "&company_id="+xinghe.companyId)).items, []);
   await get("/recruiter/jobs",X,403);
   await post("/session","blockedRecruiter",{username:X,password:"demo-zhire"},403);
   await get("/session","idleCandidate");

@@ -38,7 +38,7 @@ if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then
     echo '独立通知服务需要 Kafka，请用 --full 启动。' >&2
     exit 1
   fi
-  for name in USERS_TOKEN COMPANIES_TOKEN USERS_PASSWORD COMPANIES_PASSWORD; do
+  for name in USERS_TOKEN COMPANIES_TOKEN JOBS_TOKEN USERS_PASSWORD COMPANIES_PASSWORD JOBS_PASSWORD; do
     if ! grep -q "^${name}=" .env; then
       printf '\n%s=%s\n' "$name" "$(random_hex)" >> .env
     fi
@@ -52,7 +52,7 @@ if [[ -f images.tar.gz ]]; then
   docker load -i images.tar.gz
 else
   targets=(server gateway analytics ai)
-  if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then targets+=(notifications users companies); fi
+  if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then targets+=(notifications users companies jobs); fi
   docker compose -f compose.yaml -f compose.build.yaml --parallel 1 build "${targets[@]}"
   docker compose pull db redis mongo
 fi
@@ -99,6 +99,10 @@ GRANT SELECT (id,display_name,role,company_id,status,session_version) ON zhiping
 CREATE USER IF NOT EXISTS 'zhiping_companies'@'%' IDENTIFIED BY '$COMPANIES_PASSWORD';
 ALTER USER 'zhiping_companies'@'%' IDENTIFIED BY '$COMPANIES_PASSWORD';
 GRANT SELECT (id,name,industry,mark,intro,address,size,status) ON zhiping.companies TO 'zhiping_companies'@'%';
+CREATE USER IF NOT EXISTS 'zhiping_jobs'@'%' IDENTIFIED BY '$JOBS_PASSWORD';
+ALTER USER 'zhiping_jobs'@'%' IDENTIFIED BY '$JOBS_PASSWORD';
+GRANT SELECT (id,title,salary,city,experience,education,skills,description,requirements,status,updated_at,created_at,company_id,district,address,category,channel) ON zhiping.jobs TO 'zhiping_jobs'@'%';
+GRANT SELECT (id,name,industry,mark,status) ON zhiping.companies TO 'zhiping_jobs'@'%';
 SQL
 fi
 docker compose up --no-build --pull never -d --wait --wait-timeout 240

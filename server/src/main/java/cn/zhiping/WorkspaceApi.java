@@ -180,7 +180,7 @@ class WorkspaceApi {
         switch (type) {
             case "favorite", "history" -> {
                 long job = id(body.get("id"));
-                recruitment.job(job);
+                recruitment.requirePublicJob(job);
                 if ("history".equals(type)) {
                     store.db.update("""
                             insert into candidate_jobs (candidate_id,job_id,kind,touched_at)
@@ -219,7 +219,7 @@ class WorkspaceApi {
                     candidate, store.json(body));
             case "report" -> {
                 long job = id(body.get("job_id"));
-                recruitment.job(job);
+                recruitment.requirePublicJob(job);
                 long report = store.insert("""
                         insert into reports (candidate_id,job_id,title,content) values (?,?,?,?)
                         """, candidate, job, required(body.get("title"), 120, "举报标题"),

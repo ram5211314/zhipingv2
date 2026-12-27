@@ -13,7 +13,7 @@ if [[ "${COMPOSE_FILE:-}" == *compose.tasks.yaml* ]]; then
   images+=(chrislusf/seaweedfs:4.59 apache/kafka:3.9.1)
 fi
 if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then
-  images+=(zhipingv2/notifications:local zhipingv2/users:local zhipingv2/companies:local nacos/nacos-server:v3.1.1)
+  images+=(zhipingv2/notifications:local zhipingv2/users:local zhipingv2/companies:local zhipingv2/jobs:local nacos/nacos-server:v3.1.1)
 fi
 docker save "${images[@]}" | gzip -1 >release/images.tar.gz
 cd release

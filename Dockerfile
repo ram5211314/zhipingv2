@@ -43,6 +43,14 @@ COPY discovery/src/ /src/discovery/src/
 RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
     mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
 
+FROM maven-base AS jobs-build
+WORKDIR /src/jobs
+COPY jobs/ ./
+COPY discovery/src/ /src/discovery/src/
+COPY server/src/main/java/cn/zhiping/jobs/core/ /src/server/src/main/java/cn/zhiping/jobs/core/
+RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
+    mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
+
 FROM maven-base AS gateway-build
 WORKDIR /src/gateway
 COPY gateway/ ./
@@ -75,6 +83,10 @@ EXPOSE 8094
 FROM java-base AS companies
 COPY --from=companies-build /src/companies/target/companies-service-*.jar /app/app.jar
 EXPOSE 8095
+
+FROM java-base AS jobs
+COPY --from=jobs-build /src/jobs/target/jobs-service-*.jar /app/app.jar
+EXPOSE 8096
 
 FROM java-base AS gateway
 COPY --from=gateway-build /src/gateway/target/gateway-*.jar /app/app.jar

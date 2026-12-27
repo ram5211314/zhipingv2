@@ -23,6 +23,10 @@
 !companies/pom.xml
 !companies/src/
 !companies/src/**
+!jobs/
+!jobs/pom.xml
+!jobs/src/
+!jobs/src/**
 !server/
 !server/pom.xml
 !server/src/

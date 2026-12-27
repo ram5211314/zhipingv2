@@ -8,6 +8,9 @@ services:
   companies:
     build: {context: ., target: companies}
     image: zhipingv2/companies:local
+  jobs:
+    build: {context: ., target: jobs}
+    image: zhipingv2/jobs:local
   analytics:
     build: {context: ., target: analytics}
   ai:

@@ -49,9 +49,9 @@ MySQL 存储附件元数据、正式简历和解析任务。旧 BLOB 仍可读�
 
 首次选择模式后，后续维护请使用相同的 Compose 配置。关闭对象存储会使已迁移到对象存储的附件暂时无法读取。停用 Kafka 会暂停队列中尚未处理的通知及解析，重新启用后可继续处理。
 
-## 用户、企业、统计、通知服务与 Nacos
+## 用户、企业、职位、统计、通知服务与 Nacos
 
-完整模式共 14 个容器。在十容器模式基础上增加独立用户、企业和通知服务（各限 448 MiB）和单节点 Nacos（限 896 MiB）。Windows 和七服务模式仍由主服务处理身份、企业和通知。完整模式在维护终端执行以下命令。每次打开新终端时重新设置 COMPOSE_FILE。
+完整模式共 15 个容器。在十容器模式基础上增加独立用户、企业、职位和通知服务（各限 448 MiB）和单节点 Nacos（限 896 MiB）。Windows 和七服务模式仍由主服务处理身份、企业、职位和通知。完整模式在维护终端执行以下命令。每次打开新终端时重新设置 COMPOSE_FILE。
 
 ```bash
 export COMPOSE_FILE=compose.yaml:compose.search.yaml:compose.tasks.yaml:compose.discovery.yaml
@@ -63,11 +63,15 @@ docker compose ps
 
 通知服务通过 Nacos 3 的客户端 API 注册并续约。主服务每 3 秒获取健康实例，仅接受与专用网络别名匹配的地址。注册中心不可用时缓存最多保留 10 秒。独立服务无法访问时，历史通知与已读操作回退到同一 MySQL，新通知保留在任务表，恢复后按任务编号补发。登录后查询 /api/workspace，noticeSource 为 notifications-service 表示独立读取，为 database 表示数据库读取。
 
-统计服务和通知服务共用 discovery 目录下的注册代码。统计服务可在仓库根目录运行 `mvn -f analytics/pom.xml package` 单独构建。完整模式从 Nacos 获取 zhiping-analytics 的健康实例，七服务模式继续使用固定内网地址，Windows 轻量版直接在主服务计算。
+五个独立服务共用 discovery 目录下的注册代码。统计服务可在仓库根目录运行 `mvn -f analytics/pom.xml package` 单独构建。完整模式从 Nacos 获取 zhiping-analytics 的健康实例，七服务模式继续使用固定内网地址，Windows 轻量版直接在主服务计算。
 
 管理端的 stats.source 和招聘端的 recruiterStats.source 分别表示统计来源。analytics-service 代表独立服务，database 代表主服务查询数据库。两个服务各自维护发现缓存。统计服务不可用时，通知仍能独立投递。恢复后主服务自动切回。统计账号仅获授权读取聚合所需的列，不能读取简历正文及面试地点。更新原有部署请按原模式重新执行启动脚本，补充统计账号的只读列权限。
 
 用户、企业两个只读服务可在仓库根目录分别执行 `mvn -f users/pom.xml package` 和 `mvn -f companies/pom.xml package` 构建。启动脚本为每个服务配置独立的内部令牌和 MySQL 只读列权限。用户服务不读取密码，企业服务不读取认证意见。管理端企业审核明细由主服务校验权限后查询。
+
+职位查询服务可用 `mvn -f jobs/pom.xml package` 构建。首次升级到此版时，保留原有 .env 和数据卷，运行 `bash deploy/start.sh --full` 补齐 JOBS_TOKEN 和 JOBS_PASSWORD 并创建只读账号 zhiping_jobs。服务仅在容器内网监听 8096。它可以读取职位展示字段与企业状态，不能读取审核意见、用人申请编号、简历或投递。
+
+成功访问 `/api/jobs`、`/api/jobs/{id}`、`/api/jobs/search` 时，响应头 `X-Job-Source` 表示公开职位数据由谁查询。值为 `jobs-service` 时使用独立服务，为 `database` 时由主服务运行同一份查询。搜索响应体的 `source` 单独表示候选编号来自 Elasticsearch 还是数据库。职位服务停机不会关闭搜索引擎，搜索引擎停机也不会跳过职位可见性检查。
 
 检查招聘账号的 /api/workspace 返回值。identitySource 为 users-service 表示用户查询走独立服务，companySource 为 companies-service 表示公开企业目录走独立服务，database 表示直接查询业务库。服务停机时，主服务仍须逐次校验账号状态、会话版本、企业归属和企业状态。没有缓存授权结果。账号或企业停用后，恢复启用也需要重新登录。升级前的旧会话没有角色和企业标记，升级后首次访问需重新登录。
 

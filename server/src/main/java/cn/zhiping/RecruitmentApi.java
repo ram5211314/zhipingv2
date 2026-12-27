@@ -1,5 +1,7 @@
 package cn.zhiping;
 
+import cn.zhiping.jobs.core.JobQuery;
+import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +25,7 @@ class RecruitmentApi {
                 j.address, j.category, j.channel, j.approval_id, c.name as company, c.industry, c.mark
             from jobs j join companies c on c.id = j.company_id
             """;
-    static final String PUBLIC_JOB = "j.status = 'OPEN' and c.status = 'ACTIVE'";
+    static final String PUBLIC_JOB = JobQuery.VISIBLE;
     static final String APPLICANT = """
             select a.id, a.status, a.applied_at, a.updated_at, a.resume_snapshot, a.resume_version,
                 a.resume_file_id as file_id, f.name as file_name, j.id as job_id, j.title, j.company_id,
@@ -36,6 +38,7 @@ class RecruitmentApi {
     private final BCryptPasswordEncoder encoder;
     private final ApiSupport store;
     private final JobSearch jobSearch;
+    private final JobCatalog catalog;
     private final JobIndexSync jobIndexSync;
     private final DirectoryClient directory;
     private final String dummyHash;
@@ -43,7 +46,8 @@ class RecruitmentApi {
 
     RecruitmentApi(JdbcTemplate db, BCryptPasswordEncoder encoder, ApiSupport store,
                    java.util.Optional<LoginLimit> limit, JobSearch jobSearch, JobIndexSync jobIndexSync,
-                   DirectoryClient directory) {
+                   DirectoryClient directory, JobCatalog catalog) {
+        this.catalog = catalog;
         this.directory = directory;
         this.limit = limit;
         this.db = db;
@@ -101,21 +105,12 @@ class RecruitmentApi {
                                   @RequestParam(defaultValue = "") String district,
                                   @RequestParam(defaultValue = "") String category,
                                   @RequestParam(defaultValue = "") String channel,
-                                  @RequestParam(name = "company_id", required = false) Long companyId) {
-        String term = optional(q, 160, "搜索词");
-        return store.rows(JOBS + " where " + PUBLIC_JOB + """
-                  and (? = '' or locate(lower(?), lower(concat(j.title, ' ', c.name, ' ', j.skills, ' ', j.description))) > 0)
-                  and (? = '' or j.city = ?)
-                  and (? = '' or j.experience = ?)
-                  and (? = '' or j.education = ?)
-                  and (? = '' or j.district = ?)
-                  and (? = '' or j.category = ?)
-                  and (? = '' or j.channel = ?)
-                  and (? = 0 or j.company_id = ?)
-                order by j.id
-                """, term, term, city, city, experience, experience, education, education, district, district,
-                category, category, channel, channel, companyId == null ? 0L : companyId,
-                companyId == null ? 0L : companyId);
+                                  @RequestParam(name = "company_id", required = false) Long companyId,
+                                  HttpServletResponse response) {
+        var result = catalog.query(new JobQuery(optional(q, 160, "搜索词"), city, experience, education,
+                district, category, channel, companyId, null));
+        response.setHeader("X-Job-Source", result.source());
+        return result.items();
     }
 
     @GetMapping("/jobs/search")
@@ -126,14 +121,27 @@ class RecruitmentApi {
                                @RequestParam(defaultValue = "") String district,
                                @RequestParam(defaultValue = "") String category,
                                @RequestParam(defaultValue = "") String channel,
-                               @RequestParam(name = "company_id", required = false) Long companyId) {
-        return jobSearch.search(optional(q, 160, "搜索词"),
-                new JobSearch.Filters(city, experience, education, district, category, channel, companyId));
+                               @RequestParam(name = "company_id", required = false) Long companyId,
+                               HttpServletResponse response) {
+        var result = jobSearch.search(optional(q, 160, "搜索词"),
+                new JobQuery(null, city, experience, education, district, category, channel, companyId, null));
+        response.setHeader("X-Job-Source", result.catalogSource());
+        return result;
     }
 
     @GetMapping("/jobs/{id}")
-    Map<String, Object> job(@PathVariable long id) {
-        return store.one(JOBS + " where j.id = ? and " + PUBLIC_JOB, id);
+    Map<String, Object> job(@PathVariable long id, HttpServletResponse response) {
+        if (id <= 0) throw fail(HttpStatus.NOT_FOUND, "找不到该记录");
+        var result = catalog.query(JobQuery.detail(id));
+        if (result.items().isEmpty()) throw fail(HttpStatus.NOT_FOUND, "找不到该记录");
+        response.setHeader("X-Job-Source", result.source());
+        return result.items().getFirst();
+    }
+
+    void requirePublicJob(long id) {
+        // Keep validation for workspace writes in the caller's database transaction.
+        store.one("select j.id from jobs j join companies c on c.id = j.company_id where j.id = ? and "
+                + PUBLIC_JOB, id);
     }
 
     @GetMapping("/resume")

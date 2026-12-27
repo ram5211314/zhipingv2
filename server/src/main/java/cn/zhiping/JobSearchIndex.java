@@ -24,7 +24,7 @@ class JobSearchIndex {
     private static final Duration SEARCH_TIMEOUT = Duration.ofSeconds(2);
     private static final Duration WRITE_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration REBUILD_TIMEOUT = Duration.ofSeconds(20);
-    private static final String INDEXABLE = RecruitmentApi.JOBS + " where " + RecruitmentApi.PUBLIC_JOB;
+    private static final String INDEXABLE = cn.zhiping.jobs.core.JobQuery.PUBLIC_JOBS;
 
     private final String url;
     private final ApiSupport store;
