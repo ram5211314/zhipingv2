@@ -194,15 +194,23 @@ class AiApi {
                 }
             }
             case "match" -> {
-                var job = data.one("""
-                        select j.title,j.requirements,j.skills from jobs j join companies c on j.company_id=c.id
-                        where j.id=? and j.status='OPEN' and c.status='ACTIVE'
-                        """, ApiSupport.id(input.get("job_id")));
+                long jobId = ApiSupport.id(input.get("job_id"));
+                var job = matchJob(jobId);
                 var resume = resumes.current(owner).value();
                 if (resume.version() == 0) throw ApiSupport.fail(HttpStatus.CONFLICT, "请先保存在线简历");
+                payload.put("owner_id", owner);
+                payload.put("local_only", true);
                 payload.put("job", job);
                 payload.put("resume", resume.content());
                 payload.put("version", resume.version());
+                JsonNode match = requestAnalysis(payload);
+                // Recheck after the remote call. Do not hold a lock during analysis.
+                if (accounts.role(request, "CANDIDATE").id() != owner
+                        || !job.equals(matchJob(jobId))
+                        || !resume.equals(resumes.inTransaction(owner))) {
+                    throw ApiSupport.fail(HttpStatus.CONFLICT, "职位或简历已更新，请重新查看匹配依据");
+                }
+                return MatchEvidence.verify(match, job, resume);
             }
             case "interview" -> {
                 var application = data.one("""
@@ -226,6 +234,13 @@ class AiApi {
             }
         }
         return requestAnalysis(payload);
+    }
+
+    private Map<String, Object> matchJob(long jobId) {
+        return data.one("""
+                select j.title,j.requirements,j.skills from jobs j join companies c on j.company_id=c.id
+                where j.id=? and
+                """ + RecruitmentApi.PUBLIC_JOB, jobId);
     }
 
     private JsonNode requestAnalysis(Map<String, Object> payload) {

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -8,12 +10,28 @@ import { setTimeout as sleep } from "node:timers/promises";
 const target = new URL("../server/target/", import.meta.url);
 const jar = readdirSync(target).find(name => /^zhiping-.*[.]jar$/.test(name));
 assert.ok(jar, "Build the server JAR before running this test");
+// Deliberately return untrusted evidence. This test never needs an AI provider.
+let analyze;
+const analyzer = createServer(async (request, response) => {
+  try {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const output = await analyze(JSON.parse(Buffer.concat(chunks).toString()));
+    response.writeHead(200, {"Content-Type":"application/json"});
+    response.end(JSON.stringify(output));
+  } catch {
+    response.writeHead(500).end();
+  }
+});
+analyzer.listen(0,"127.0.0.1");
+await once(analyzer,"listening");
 const child = spawn("java", [
   "-Xmx320m", "-jar", fileURLToPath(new URL(jar, target)),
   "--server.port=0", "--spring.profiles.active=test",
   "--spring.datasource.url=jdbc:h2:mem:smoke;MODE=MySQL;DATABASE_TO_LOWER=TRUE",
   "--spring.datasource.username=sa", "--spring.datasource.password=",
-], { stdio: ["ignore", "pipe", "inherit"] });
+], { stdio: ["ignore", "pipe", "inherit"],
+     env: {...process.env, ZHIPING_AI_URL:"http://127.0.0.1:"+analyzer.address().port, ZHIPING_SERVICE_TOKEN:""} });
 let log = "";
 child.stdout.setEncoding("utf8").on("data", chunk => { log = (log + chunk).slice(-10000); });
 process.on("exit", () => child.kill());
@@ -40,6 +58,8 @@ try {
   await check(await start());
 } finally {
   child.kill();
+  analyzer.close();
+  analyzer.closeAllConnections();
 }
 
 async function check(base) {
@@ -268,6 +288,38 @@ async function check(base) {
   assert.deepEqual(listed.map(job=>job.id), [created.id]);
   assert.deepEqual(await get("/jobs?q="+encodeURIComponent("验收职位")+"&company_id="+xinghe.companyId), []);
   assert.equal((await query("验收职位")).items[0]?.id, created.id);
+  const sample = await put("/resume",C,{content:"使用 Java 开发接口\n使用 JavaScript 设计检索流程",version:current.version});
+  const match = status => post("/ai/match",C,{job_id:created.id,owner_id:admin.id,resume:"伪造原文",version:0},status);
+  const output = {
+    owner_id:candidate.id,version:sample.version,groups:[],advice:"内部字段",
+    rows:[{label:"Java",state:"有原文依据",citations:[1],quote:"伪造原文"}],
+  };
+  analyze = body => {
+    assert.equal(body.local_only,true);
+    assert.equal(body.owner_id,candidate.id);
+    assert.equal(body.resume,sample.content);
+    return output;
+  };
+  const checked = await match(200);
+  assert.deepEqual(checked.rows[0].citations,[{line:1,quote:"使用 Java 开发接口"}]);
+  assert.equal(checked.rows[0].quote,"使用 Java 开发接口");
+  assert.ok(!("owner_id" in checked || "advice" in checked));
+  for (const rejected of [
+    {...output,owner_id:admin.id}, {...output,version:sample.version-1}, {...output,rows:[]},
+    {...output,groups:[{operator:"ANY",labels:["Java","SQL"]}]},
+    {...output,rows:[{...output.rows[0],state:"未提及"}]},
+    {...output,rows:[{...output.rows[0],label:"JavaScript"}]},
+    ...[[0],[2],[3],[1,1],["1"],[]].map(citations=>({...output,rows:[{...output.rows[0],citations}]})),
+  ]) {
+    analyze = () => rejected;
+    await match(502);
+  }
+  analyze = async () => {
+    await put("/resume",C,{content:"更新后的简历",version:sample.version});
+    return output;
+  };
+  await match(409);
+  console.log("PASS verified source lines, wrong owner/version, stale result and invalid evidence rejection");
   const a3 = await post("/jobs/"+created.id+"/applications",C,{file_id:uploaded.id});
   const submitted = (await get("/recruiter/applications",Q)).find(row=>row.id===a3.id);
   assert.equal(submitted.file_id,uploaded.id);

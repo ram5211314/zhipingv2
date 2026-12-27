@@ -7,6 +7,8 @@ import re
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from pathlib import Path
+from itertools import pairwise
 from secrets import compare_digest
 from time import time_ns
 from uuid import uuid4
@@ -161,21 +163,77 @@ def document(file):
 
 
 SKILLS = "TypeScript JavaScript Vue React Java Python SQL MySQL HTML CSS Spring Redis Docker Kafka Figma Excel 数据分析 性能优化 项目管理".split()
-NEGATIVE = re.compile(r"没有|未曾|未使用|没用|未接触|不会|不熟|不了解|尚未|无经验|不掌握|没接触|从未|未掌握|未用过")
+SKILL_ALIASES = tuple(tuple(group) for group in json.loads(
+    Path(__file__).with_name("skill-aliases.json").read_text(encoding="utf-8")
+))
+SKILL_FORMS = {name.casefold(): forms for forms in SKILL_ALIASES for name in forms}
+SKILL_LEFT = r"(?<![a-z0-9_+#])(?<![a-z0-9_]\.)"
+SKILL_RIGHT = r"(?![a-z0-9_+#]|[.][a-z])"
+CLAUSE_BREAK = re.compile(r"[；;。！？!?，,\r]+|但是|然而|不过|但|而是|随后|后来")
+NEGATION = r"(?:没有|没|尚未|暂未|从未|未曾|未能|未)"
+UNCERTAIN = (
+    rf"(?:{NEGATION}(?:在[^\s、，,；;。]{{1,12}}中)?(?:实际|直接|独立|真正|正式|深入|系统)?"
+    r"(?:使用|用|做|写|编写|接触|学习|涉及|了解|掌握|应用|参与|实践|开发)(?:过)?"
+    r"|(?:没有|暂无|并无|无)(?:任何|实际|相关|项目|实战|开发|工作|使用|生产|的|\s)*经验"
+    r"|不(?:太|怎么)?(?:会|懂|熟悉?|了解|掌握|擅长|具备|曾使用|使用)"
+    r"|(?:计划|打算|准备|拟|希望|未来|后续|想要|考虑)(?:再|去|开始|进一步|会|将|\s)*"
+    r"(?:学习|自学|接触|了解|掌握|入门|使用|尝试|研究|应用)"
+    r"|(?:正在|刚开始)(?:学习|自学|入门|尝试|接触)|刚接触)"
+)
+EVIDENCE_CUE = re.compile(
+    rf"(?P<uncertain>{UNCERTAIN})|(?:熟练|熟悉|精通|掌握|使用|写过|应用|采用|运用|负责|主导|实现|开发)"
+)
+BEFORE_SKILL = re.compile(
+    rf"(?:{NEGATION}|暂无|并无|无|零)(?:任何|实际|相关|熟练|项目|实战|开发|工作|的|\s)*$"
+)
+AFTER_SKILL = re.compile(
+    rf"^\s*[：:（(=]?\s*(?:(?:我|本人)?(?:目前|仍|尚|也|还|都|均)?\s*{UNCERTAIN}"
+    r"|(?:实际|相关|项目|实战|使用|开发|工作|的|\s)*经验\s*[：:=]?\s*(?:为零|没有|暂无|未有|无)(?!法|关|需|论)"
+    r"|(?:暂未|尚未|未曾|从未|未)\s*$|(?:待学习|待掌握|仅计划|仅了解|只了解))"
+)
+
+
+def skill_forms(term):
+    return SKILL_FORMS.get(term.casefold(), (term,))
+
+
+def skill_pattern(forms):
+    alternatives = "|".join(re.escape(form) for form in sorted(forms, key=len, reverse=True))
+    return re.compile(rf"{SKILL_LEFT}(?:{alternatives}){SKILL_RIGHT}", re.IGNORECASE | re.ASCII)
+
+
+def skill_evidence(term, text):
+    pattern = skill_pattern(skill_forms(term))
+    mentions = []
+    for line_number, line in enumerate(text.split("\n"), start=1):
+        for clause in CLAUSE_BREAK.split(line):
+            quote = clause.strip()
+            cue_scan = EVIDENCE_CUE.finditer(clause)
+            cue = None
+            next_cue = next(cue_scan, None)
+            for mention in pattern.finditer(clause):
+                while next_cue is not None and next_cue.end() <= mention.start():
+                    cue, next_cue = next_cue, next(cue_scan, None)
+                before = clause[max(0, mention.start() - 80):mention.start()]
+                after = clause[mention.end():mention.end() + 80]
+                uncertain = bool((cue and cue["uncertain"]) or BEFORE_SKILL.search(before) or AFTER_SKILL.match(after))
+                mentions.append((line_number, quote, uncertain))
+    if not mentions:
+        return "未提及", "", []
+    positive = next((item for item in mentions if not item[2]), None)
+    uncertain = next((item for item in mentions if item[2]), None)
+    # Keep both sides of a conflict visible even when earlier references fill the citation limit.
+    first_lines = [item[0] for item in (uncertain, positive) if item is not None]
+    lines = sorted(list(dict.fromkeys(first_lines + [item[0] for item in mentions]))[:3])
+    if uncertain:
+        quote = " / ".join(dict.fromkeys(clause for number, clause, _ in mentions if number in lines))
+        return "待核实", quote[:360], lines
+    return "有原文依据", positive[1][:360], lines
 
 
 def evidence(term, text):
-    pattern = re.compile(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z])", re.I)
-    matches = []
-    for sentence in re.split(r"[\n；;。！？]+", text):
-        for clause in re.split(r"[，,]|但是|然而|不过", sentence):
-            if pattern.search(clause):
-                matches.append((clause.strip(), bool(NEGATIVE.search(clause))))
-    if not matches:
-        return "未提及", ""
-    if any(neg for _, neg in matches):
-        return "待核实", " / ".join(dict.fromkeys(line for line, _ in matches))[:360]
-    return "有原文依据", matches[0][0][:360]
+    state, quote, _ = skill_evidence(term, text)
+    return state, quote
 
 
 def extract(text):
@@ -193,19 +251,124 @@ def extract(text):
             "rows": rows, "draft": "\n".join(row["quote"] for row in rows)}
 
 
+ANY_OPERATOR = r"(?:或者|或是|或|\bor\b)"
+ALL_OPERATOR = r"(?:并且|并同时|并|且)"
+LIST_AND = r"(?:以及|和|与|及|\band\b)"
+GROUP_LINK = re.compile(
+    rf"[\s）)]*[,，]?\s*(?:(?P<any>{ANY_OPERATOR})|(?P<all>{ALL_OPERATOR})|(?P<and>{LIST_AND}))"
+    r"\s*(?:同时)?\s*(?:掌握|熟悉|精通|会|懂|具备)?\s*[（(\s]*",
+    re.IGNORECASE,
+)
+LIST_LINK = re.compile(r"[\s）)]*([、,，/])[\s（(]*")
+ANY_CHOICE = re.compile(
+    r"^[\s）),，、（(]*(?:中的?|其中)?\s*(?:任选(?:其一|一[项种门个]|一(?![百十]))"
+    r"|(?:任意|至少)(?:掌握|熟悉|具备)?\s*[一1][项种门个]|[一1][项种门个](?:即可|均可)|之一)"
+)
+ALL_REQUIRED = re.compile(
+    r"^[\s）),，、（(]*(?:二者|两者|两项|以上|上述|三者)?\s*(?:(?:都|均|全部|皆)(?:需|要|须|必备|掌握|熟悉|具备)|缺一不可)"
+)
+ALL_PREFIX = re.compile(r"同时(?:掌握|熟悉|精通|具备|会)?\s*[：:（(\s]*$")
+GROUP_OPERATOR = rf"(?:{ANY_OPERATOR}|{ALL_OPERATOR}|{LIST_AND})"
+DANGLING_LEFT = re.compile(rf"(?:{GROUP_OPERATOR}|[、/])\s*(?:掌握|熟悉|精通|会|懂|具备)?[\s（(]*$", re.IGNORECASE)
+DANGLING_RIGHT = re.compile(rf"^[\s）)]*[,，]?\s*(?:{GROUP_OPERATOR}|[、/])", re.IGNORECASE)
+
+
+def requirement_link(gap):
+    explicit = GROUP_LINK.fullmatch(gap)
+    if explicit:
+        return explicit.lastgroup
+    listing = LIST_LINK.fullmatch(gap)
+    return listing[1] if listing else None
+
+
+def group_operator(before, after, links):
+    if DANGLING_LEFT.search(before) or DANGLING_RIGHT.match(after):
+        return None
+    any_choice = bool(ANY_CHOICE.match(after))
+    all_required = bool(ALL_REQUIRED.match(after) or ALL_PREFIX.search(before))
+    if "/" in links and not (any_choice or all_required):
+        return None
+    has_any = "any" in links or any_choice
+    has_all = "all" in links or all_required or ("and" in links and not any_choice)
+    if has_any != has_all:
+        return "ANY" if has_any else "ALL"
+    return None
+
+
+def group_context(clause, mentions, start, end):
+    left_bound = mentions[start - 1].end() if start else 0
+    right_bound = mentions[end + 1].start() if end + 1 < len(mentions) else len(clause)
+    return clause[left_bound:mentions[start].start()], clause[mentions[end].end():right_bound]
+
+
+def label_for_mention(word, rows_by_form):
+    candidates = rows_by_form[word.casefold()]
+    if word in candidates:
+        return word
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def requirement_groups(requirements, labels):
+    if len(labels) < 2:
+        return []
+    rows_by_form = {}
+    for label in labels:
+        for form in skill_forms(label):
+            rows_by_form.setdefault(form.casefold(), set()).add(label)
+    pattern = skill_pattern({form for label in labels for form in skill_forms(label)})
+    groups = []
+    seen = set()
+    # A separate requirement can follow a comma. Keep commas inside an alternatives list intact.
+    for clause in re.split(r"[。；;！？!?\n]+|[,，]\s*(?:并要求|同时要求|另外要求|另需)", requirements):
+        mentions = list(pattern.finditer(clause))
+        if len(mentions) < 2:
+            continue
+        links = [requirement_link(clause[left.end():right.start()]) for left, right in pairwise(mentions)]
+        start = 0
+        for end, link in enumerate([*links, None]):
+            if link is not None:
+                continue
+            # Plain commas can separate requirements. Group across them only with an explicit list qualifier.
+            before, after = group_context(clause, mentions, start, end)
+            qualified = ANY_CHOICE.match(after) or ALL_REQUIRED.match(after) or ALL_PREFIX.search(before)
+            parts = [] if qualified else [index for index in range(start, end) if links[index] in (",", "，")]
+            for part_end in [*parts, end]:
+                part_start = start
+                start = part_end + 1
+                if part_end == part_start:
+                    continue
+                prior, following = group_context(clause, mentions, part_start, part_end)
+                operator = group_operator(prior, following, links[part_start:part_end])
+                if operator is None:
+                    continue
+                members = list(dict.fromkeys(label_for_mention(item.group(), rows_by_form)
+                                             for item in mentions[part_start:part_end + 1]))
+                key = (operator, frozenset(members))
+                if len(members) > 1 and None not in members and key not in seen:
+                    groups.append({"operator": operator, "labels": members})
+                    seen.add(key)
+    return groups
+
+
 def match(data):
-    terms = [s.strip() for s in re.split(r"[,，、/]", data.job["skills"]) if s.strip()]
-    requires = data.job["requirements"]
+    labels = list(dict.fromkeys(term.strip() for term in re.split(r"[,，、/]", data.job["skills"]) if term.strip()))
+    requirements = data.job["requirements"]
     rows = []
-    for term in dict.fromkeys(terms):
-        state, quote = evidence(term, data.resume)
-        rows.append({"label": term, "state": state, "quote": quote})
-    # Skill tags are signals. Only group them into alternatives when the job explicitly does so.
+    for label in labels:
+        state, quote, citations = skill_evidence(label, data.resume)
+        rows.append({"label": label, "state": state, "quote": quote, "citations": citations})
+    groups = requirement_groups(requirements, labels)
+    supported = {row["label"] for row in rows if row["state"] == "有原文依据"}
     notes = []
-    for left, right in re.findall(r"([a-zA-Z+#.]+)\s*(?:或|或者)\s*([a-zA-Z+#.]+)", requires):
-        supported = [s for s in (left, right) if evidence(s, data.resume)[0] == "有原文依据"]
-        notes.append(f"{left} 或 {right} · " + (f"{supported[0]} 有依据，符合任选条件" if supported else "尚需核实"))
-    return {"title": data.job["title"], "rows": rows, "requirements": requires,
+    for group in groups:
+        members = group["labels"]
+        if group["operator"] == "ANY":
+            first = next((label for label in members if label in supported), None)
+            notes.append(" 或 ".join(members) + " · " + (f"{first} 有依据，符合任选条件" if first else "尚需核实"))
+        else:
+            notes.append(" 且 ".join(members) + " · " + ("各项均有依据" if supported.issuperset(members) else "尚需核实"))
+    return {"title": data.job["title"], "owner_id": data.owner_id, "version": data.version,
+            "rows": rows, "groups": groups, "requirements": requirements,
             "text": f"简历版本 {data.version} · 逐项核对技能原文。\n" + "\n".join(notes)}
 
 
@@ -286,7 +449,7 @@ def analyze(data: Input):
     else:
         result = practice(data)
     result["source"] = "本地规则分析" if data.mode != "chat" else "本人可见记录 · 只读"
-    if not data.local_only:
+    if not data.local_only and data.mode != "match":
         optional_coaching(data, result)
     if data.mode == "parse" and data.owner_id is not None and data.version is not None:
         store_draft(data, result, requested_at)

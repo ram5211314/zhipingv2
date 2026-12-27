@@ -11,6 +11,7 @@ COPY deploy/maven-central.xml /opt/maven-central.xml
 FROM maven-base AS server-build
 WORKDIR /src/server
 COPY server/ ./
+COPY ai/skill-aliases.json /src/ai/skill-aliases.json
 RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
     mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
 
@@ -133,7 +134,7 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY ai/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && python -c "import docx, fastapi, openai, pymongo, pypdf, uvicorn"
-COPY ai/service.py .
+COPY ai/service.py ai/skill-aliases.json ./
 USER 10001:10001
 EXPOSE 8091
 CMD ["python", "-m", "uvicorn", "service:app", "--host", "0.0.0.0", "--port", "8091", "--no-access-log"]

@@ -6,6 +6,7 @@
 !discovery/src/**
 !ai/
 !ai/service.py
+!ai/skill-aliases.json
 !ai/requirements.txt
 !analytics/
 !analytics/pom.xml

@@ -48,6 +48,14 @@ python start.py
 
 开发界面时，启动服务后可在另一终端运行 `npm.cmd --prefix web run dev` 打开 [开发预览](http://127.0.0.1:5173/)。前端请求默认发到网关。如仅需调试 Java，可在启动 Vite 前设置 `ZHIPING_DIRECT=1` 直连 8080。
 
+## 离线匹配
+
+求职者保存在线简历后，在公开职位详情页选择「查看简历匹配依据」。匹配在本地运行，展示简历版本、技能原文行号和明确的任选或同时满足条件。求职者修改简历后需重新打开匹配面板。企业已收到的投递快照保持原样。
+
+Java 与 Python 共用 `ai/skill-aliases.json`。从仓库根目录构建时保留该文件。Python 返回技能状态和行号，Java 核对登录账号、当前版本、职位状态及行号，在已保存的简历中取回对应原文。否定、学习意向及矛盾描述列为待核实。未提及表示缺少文字依据。现阶段按明确用词和别名查找，不对没有出现的经历进行推断。
+
+运行 `python tests/matching_service.py` 检查离线规则，运行 `python tests/matching_eval.py` 查看固定虚构样本的技能状态、引用和完整词检索对照。端到端脚本 `tests/matching-smoke.py` 在临时 Actions 环境中验证跨账号、版本和下架行为，会修改演示简历和职位。
+
 ## 回归测试
 
 构建后在仓库根目录运行 `node tests/workflow.mjs`。脚本启动单独的 Java 进程，用随机端口和临时内存库检查简历版本、重复投递、企业隔离、面试冲突、附件授权、职位审核和禁用账号。退出时关闭测试服务，演示数据不受影响。
@@ -72,7 +80,7 @@ Windows 默认保留数据库附件和同步解析。Linux 可以运行 `bash de
 
 默认离线运行。附件支持带文字的 PDF、DOCX 和 UTF-8 文本，PDF 最多读取前 12 页。解析结果需本人核对保存。匹配依据来自简历原句，按技能词、否定和明确的任选条件核对。问答读取当前账号的投递与公开岗位。模拟面试提供三轮练习与回答反馈。
 
-真实模型建议为可选项。只在服务端设置 `DEEPSEEK_API_KEY` 并显式启用 `ZHIPING_DEEPSEEK=1` 后，Python 才会向 DeepSeek 官方接口发送限长的虚构演示材料。模型为 `deepseek-flash`，高峰时段按北京时间工作日 09:00–12:00、14:00–18:00 保守跳过，最多请求一次。试用前核对[官方费率与时段](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)。付费请求不属于默认验收。
+技能匹配始终离线。其他功能的真实模型建议为可选项。只在服务端设置 `DEEPSEEK_API_KEY` 并显式启用 `ZHIPING_DEEPSEEK=1` 后，Python 才会向 DeepSeek 官方接口发送限长的虚构演示材料。模型为 `deepseek-flash`，高峰时段按北京时间工作日 09:00–12:00、14:00–18:00 保守跳过，最多请求一次。试用前核对[官方费率与时段](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)。付费请求不属于默认验收。
 
 ## 架构范围
 

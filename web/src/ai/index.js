@@ -188,6 +188,11 @@ export default {
       result.value = null
       send()
     }
+    function requestClose() {
+      if (changingDraft.value) return
+      if (props.mode === 'match') dialog.value.close()
+      emit('close')
+    }
     onMounted(() => {
       dialog.value.showModal()
       if (props.mode === 'parse') openParse()
@@ -199,13 +204,18 @@ export default {
     })
     return { title: titles[props.mode], dialog, result, busy, changingDraft, draft, answer, error,
       send, exchanges, restart, finishDraft, expiryLabel, attachmentId, taskStatus, canConfirmDraft,
-      latestTaskUnavailable, openParse, refreshTask, useTextParse }
+      latestTaskUnavailable, openParse, refreshTask, useTextParse, requestClose }
   },
   template: `
-    <dialog class="zh-assist" ref="dialog" @cancel.prevent="!changingDraft && $emit('close')"
-      @keydown.esc.stop.prevent="!changingDraft && $emit('close')" :aria-label="title">
-      <header><strong>{{title}}</strong><button aria-label="关闭助手" :disabled="changingDraft" @click="$emit('close')">×</button></header>
-      <section>
+    <dialog class="zh-assist" :class="{'zh-assist-match': mode==='match'}" ref="dialog"
+      @cancel.prevent="requestClose" @keydown.esc.stop.prevent="requestClose" :aria-label="title">
+      <header><strong>{{title}}</strong><button type="button" :aria-label="mode==='match' ? '关闭匹配依据' : '关闭助手'"
+        :autofocus="mode==='match'" :disabled="changingDraft" @click="requestClose">×</button></header>
+      <section :tabindex="mode==='match' ? 0 : null" :aria-label="mode==='match' ? '匹配结果' : null">
+        <div v-if="mode==='match'" role="status">
+          <p v-if="busy">正在核对简历与职位要求…</p>
+          <span v-else-if="result" class="zh-match-announcement">匹配依据已加载。</span>
+        </div>
         <p v-if="mode==='chat' && !exchanges.length">我能查你的投递进度和在招岗位。你可以选一个问题开始。</p>
         <div v-if="mode==='chat'" class="zh-examples">
           <button @click="send('我投的岗位到哪一步了？')">查看投递进度</button>
@@ -215,13 +225,68 @@ export default {
           <b v-if="item.prompt">{{i+1}}. {{item.prompt}}</b>
           <p class="zh-reply">{{item.question}}</p><p>{{item.reply}}</p><p v-if="item.advice">{{item.advice}}</p>
         </div>
-        <template v-if="result">
+        <template v-if="mode==='match' && result">
+          <h2 class="zh-match-title">{{result.title}}</h2>
+          <dl v-if="result.version != null || result.source" class="zh-match-meta">
+            <div v-if="result.version != null"><dt>在线简历版本</dt><dd>{{result.version}}</dd></div>
+            <div v-if="result.source"><dt>分析来源</dt><dd>{{result.source}}</dd></div>
+          </dl>
+          <p v-if="result.notice">{{result.notice}}</p>
+          <p v-if="result.text">{{result.text}}</p>
+
+          <div v-if="result.groups?.length" class="zh-match-block">
+            <h3>技能条件组</h3>
+            <ul class="zh-match-list" role="list">
+              <li v-for="(group,i) of result.groups" :key="i" class="zh-match-card">
+                <div class="zh-match-heading">
+                  <strong>{{group.operator === 'ANY' ? '任选其一' : '需全部满足'}}</strong>
+                  <span class="zh-match-state" :data-state="group.state">{{group.state}}</span>
+                </div>
+                <p>{{group.labels.join(group.operator === 'ANY' ? ' 或 ' : ' 且 ')}}</p>
+              </li>
+            </ul>
+          </div>
+
+          <div class="zh-match-block">
+            <h3>逐项技能依据</h3>
+            <ul v-if="result.rows?.length" class="zh-match-list" role="list">
+              <li v-for="(row,i) of result.rows" :key="i" class="zh-match-card">
+                <div class="zh-match-heading">
+                  <strong>{{row.label}}</strong>
+                  <span v-if="row.state" class="zh-match-state" :data-state="row.state">{{row.state}}</span>
+                </div>
+                <p v-if="row.state==='待核实'" class="zh-match-hint">请结合实际经历核对这项技能。</p>
+                <ul v-if="row.citations?.length" class="zh-match-list zh-match-citations" role="list">
+                  <li v-for="(citation,j) of row.citations" :key="j">
+                    <figure class="zh-match-quote">
+                      <figcaption>在线简历第 {{citation.line}} 行</figcaption>
+                      <blockquote>{{citation.quote}}</blockquote>
+                    </figure>
+                  </li>
+                </ul>
+                <figure v-else-if="row.quote" class="zh-match-quote">
+                  <figcaption>简历原文摘录</figcaption>
+                  <blockquote>{{row.quote}}</blockquote>
+                </figure>
+                <p v-else class="zh-match-hint">{{row.state === '未提及' ? '当前简历未找到这项技能的可引用原文。' : '暂无可引用的简历原文。'}}</p>
+              </li>
+            </ul>
+            <p v-else class="zh-match-hint">暂无逐项技能结果。</p>
+          </div>
+
+          <div v-if="result.requirements" class="zh-match-block">
+            <h3>职位任职要求</h3>
+            <p>{{result.requirements}}</p>
+          </div>
+          <p v-if="result.advice">{{result.advice}}</p>
+        </template>
+        <template v-else-if="result">
           <small>{{result.source}}</small>
           <a v-if="result.progress" href="#/applications" @click="$emit('close')">查看投递记录 →</a>
           <p v-if="result.notice">{{result.notice}}</p>
-          <h3 v-if="mode==='match' || mode==='parse'">{{result.title}}</h3>
+          <h3 v-if="mode==='parse'">{{result.title}}</h3>
           <p v-if="result.requirements">{{result.requirements}}</p>
-          <p v-if="mode==='match' || mode==='parse'">{{result.text}}</p>
+          <p v-if="mode==='parse'">{{result.text}}</p>
           <p v-if="result.advice && !exchanges.length">{{result.advice}}</p>
           <div v-for="(row,i) of result.rows" :key="i" class="zh-evidence">
             <b>{{row.label}}</b> <span>{{row.state}}</span><p v-if="row.quote">{{row.quote}}</p>
@@ -229,7 +294,7 @@ export default {
           <b v-if="result.next">第 {{exchanges.length + 1}} 题 · {{result.next}}</b>
           <div v-if="result.complete"><b>练习已完成</b><p>本次共回答三题，可在上方逐题回看反馈。</p><button @click="restart">再练一次</button></div>
         </template>
-        <p v-if="busy || changingDraft" role="status">正在处理…</p>
+        <p v-if="mode!=='match' && (busy || changingDraft)" role="status">正在处理…</p>
         <p v-if="error" class="zh-failure" role="alert">{{error}}</p>
         <template v-if="mode==='parse'">
           <p v-if="taskStatus && !error" role="status">{{taskStatus}}</p>

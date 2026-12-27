@@ -1,0 +1,14 @@
+[
+  ["JavaScript", "JS"],
+  ["TypeScript", "TS"],
+  ["Vue", "Vue.js", "VueJS", "Vue2", "Vue3"],
+  ["React", "React.js", "ReactJS"],
+  ["Node.js", "NodeJS"],
+  ["PostgreSQL", "Postgres"],
+  ["Kubernetes", "K8s"],
+  ["C#", "C Sharp"],
+  ["HTML", "HTML5"],
+  ["CSS", "CSS3"],
+  ["Power BI", "PowerBI"],
+  ["页面性能优化", "首屏提速", "首屏性能优化"]
+]

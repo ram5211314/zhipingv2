@@ -28,3 +28,64 @@
 .zh-assist .zh-reply { background:#e8f2ff; padding: 10px; border-radius: 7px; margin-left: 30px }
 .zh-assist .zh-evidence { border-left: 3px solid #2268ef; padding-left:12px; margin:14px 0 }
 .zh-assist .zh-evidence span { color:#185db8; font-size:13px }
+
+.zh-assist-match[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(640px, calc(100% - 32px));
+  max-width: none;
+  max-height: min(84dvh, 760px);
+  overflow: hidden;
+}
+.zh-assist-match > header { position: static; padding: 6px 16px 6px 22px }
+.zh-assist-match > header button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.zh-assist-match > header button:hover { background: #f1f6ff }
+.zh-assist-match > section { min-width: 0; overflow-y: auto; overscroll-behavior: contain }
+.zh-assist-match > section:focus-visible { outline: 2px solid #245cf9; outline-offset: -3px }
+.zh-match-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.zh-assist-match .zh-match-title { margin: 0 0 8px; font-size: 20px }
+.zh-match-meta { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0 0 12px; font-size: 13px }
+.zh-match-meta > div { display: flex; flex-wrap: wrap; gap: 2px 8px; min-width: 0 }
+.zh-match-meta dt { color: #526179 }
+.zh-match-meta dd { min-width: 0; margin: 0; font-weight: 600 }
+.zh-match-block { margin-top: 18px }
+.zh-assist-match .zh-match-block h3 {
+  margin: 0 0 8px;
+  border-inline-start: 3px solid var(--blue, #0646fa);
+  padding-inline-start: 8px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.zh-match-list { list-style: none; display: grid; gap: 8px; margin: 0; padding: 0 }
+.zh-match-card { border: 1px solid #e0e8f4; border-radius: 8px; padding: 10px 12px; min-width: 0 }
+.zh-match-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px }
+.zh-match-heading > strong { flex: 1 1 12ch; min-width: 0 }
+.zh-match-state { border-radius: 999px; padding: 1px 8px; color: #48586d; background: #eff3f8; font-size: 13px }
+.zh-match-state[data-state="有原文依据"] { color: #19499b; background: #eaf2ff }
+.zh-match-state[data-state="待核实"] { color: #764708; background: #fff2da }
+.zh-assist-match .zh-match-card p { margin: 4px 0 0 }
+.zh-assist-match .zh-match-hint { color: #526179; font-size: 13px }
+.zh-match-citations { margin-top: 8px }
+.zh-match-quote { margin: 8px 0 0; border-radius: 6px; background: #f2f6fd; padding: 7px 10px }
+.zh-match-citations .zh-match-quote { margin-top: 0 }
+.zh-match-quote figcaption { color: #526179; font-size: 13px }
+.zh-match-quote blockquote { margin: 2px 0 0; white-space: pre-wrap }
+
+@media (max-width: 560px) {
+  .zh-assist-match[open] { width: calc(100% - 24px); max-height: 88dvh }
+  .zh-assist-match > header { padding-inline: 16px 10px }
+  .zh-assist-match > section { padding: 14px 16px }
+}

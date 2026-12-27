@@ -20,6 +20,9 @@ on:
       - resumes/**
       - fairs/**
       - tests/fairs-smoke.py
+      - tests/matching-smoke.py
+      - tests/matching_service.py
+      - tests/matching_eval.py
       - applications/**
       - tests/applications-smoke.py
       - tests/resumes-smoke.py
@@ -75,6 +78,11 @@ jobs:
         run: python3 tests/applications-smoke.py
       - name: Verify fair registration, management, privacy and recovery
         run: python3 tests/fairs-smoke.py
+      - name: Check offline skill matching, evidence and version isolation
+        run: |
+          docker compose exec -T ai python - < tests/matching_service.py
+          docker compose exec -T ai python - < tests/matching_eval.py
+          python3 tests/matching-smoke.py
       - name: Collect diagnostics
         if: failure()
         run: |
