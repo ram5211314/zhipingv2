@@ -11,6 +11,9 @@ services:
   jobs:
     build: {context: ., target: jobs}
     image: zhipingv2/jobs:local
+  resumes:
+    build: {context: ., target: resumes}
+    image: zhipingv2/resumes:local
   analytics:
     build: {context: ., target: analytics}
   ai:

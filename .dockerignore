@@ -27,6 +27,10 @@
 !jobs/pom.xml
 !jobs/src/
 !jobs/src/**
+!resumes/
+!resumes/pom.xml
+!resumes/src/
+!resumes/src/**
 !server/
 !server/pom.xml
 !server/src/

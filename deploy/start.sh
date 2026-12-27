@@ -38,7 +38,7 @@ if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then
     echo '独立通知服务需要 Kafka，请用 --full 启动。' >&2
     exit 1
   fi
-  for name in USERS_TOKEN COMPANIES_TOKEN JOBS_TOKEN USERS_PASSWORD COMPANIES_PASSWORD JOBS_PASSWORD; do
+  for name in USERS_TOKEN COMPANIES_TOKEN JOBS_TOKEN RESUMES_TOKEN USERS_PASSWORD COMPANIES_PASSWORD JOBS_PASSWORD RESUMES_PASSWORD; do
     if ! grep -q "^${name}=" .env; then
       printf '\n%s=%s\n' "$name" "$(random_hex)" >> .env
     fi
@@ -52,7 +52,7 @@ if [[ -f images.tar.gz ]]; then
   docker load -i images.tar.gz
 else
   targets=(server gateway analytics ai)
-  if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then targets+=(notifications users companies jobs); fi
+  if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then targets+=(notifications users companies jobs resumes); fi
   docker compose -f compose.yaml -f compose.build.yaml --parallel 1 build "${targets[@]}"
   docker compose pull db redis mongo
 fi
@@ -103,6 +103,13 @@ CREATE USER IF NOT EXISTS 'zhiping_jobs'@'%' IDENTIFIED BY '$JOBS_PASSWORD';
 ALTER USER 'zhiping_jobs'@'%' IDENTIFIED BY '$JOBS_PASSWORD';
 GRANT SELECT (id,title,salary,city,experience,education,skills,description,requirements,status,updated_at,created_at,company_id,district,address,category,channel) ON zhiping.jobs TO 'zhiping_jobs'@'%';
 GRANT SELECT (id,name,industry,mark,status) ON zhiping.companies TO 'zhiping_jobs'@'%';
+CREATE USER IF NOT EXISTS 'zhiping_resumes'@'%' IDENTIFIED BY '$RESUMES_PASSWORD';
+ALTER USER 'zhiping_resumes'@'%' IDENTIFIED BY '$RESUMES_PASSWORD';
+GRANT SELECT (candidate_id,content,version,updated_at) ON zhiping.resumes TO 'zhiping_resumes'@'%';
+GRANT SELECT (id,candidate_id,name,size) ON zhiping.resume_files TO 'zhiping_resumes'@'%';
+GRANT SELECT (id,candidate_id,job_id,resume_snapshot,resume_version,resume_file_id) ON zhiping.applications TO 'zhiping_resumes'@'%';
+GRANT SELECT (id,company_id) ON zhiping.jobs TO 'zhiping_resumes'@'%';
+GRANT SELECT (id,status) ON zhiping.companies TO 'zhiping_resumes'@'%';
 SQL
 fi
 docker compose up --no-build --pull never -d --wait --wait-timeout 240

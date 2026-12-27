@@ -27,9 +27,11 @@ class WorkspaceApi {
 
     private final NotificationClient notifications;
     private final DirectoryClient directory;
+    private final ResumeReader resumes;
 
     WorkspaceApi(RecruitmentApi recruitment, ApiSupport store, StaffWorkspace staff, ObjectMapper mapper,
-                 NotificationClient notifications, DirectoryClient directory) {
+                 NotificationClient notifications, DirectoryClient directory, ResumeReader resumes) {
+        this.resumes = resumes;
         this.directory = directory;
         this.notifications = notifications;
         this.recruitment = recruitment;
@@ -151,8 +153,9 @@ class WorkspaceApi {
         var profiles = store.db.queryForList("select data from candidate_profiles where candidate_id = ?",
                 String.class, account.id());
         result.put("profile", profiles.isEmpty() ? Map.of() : store.payload(profiles.getFirst()));
-        result.put("files", store.rows("select id,name,size from resume_files where candidate_id = ? order by id desc",
-                account.id()));
+        var files = resumes.files(account.id());
+        result.put("files", files.value().stream().map(file -> file.view()).toList());
+        result.put("resumeFilesSource", files.source());
         result.put("interviews", staff.interviews("a.candidate_id", account.id()));
         result.put("reports", staff.reports(account.id()));
         result.put("messages", messages(account));

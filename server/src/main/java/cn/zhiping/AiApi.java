@@ -27,12 +27,14 @@ class AiApi {
     private final RecruitmentApi accounts;
     private final ApiSupport data;
     private final ResumeStorage files;
+    private final ResumeReader resumes;
     private final ObjectProvider<ParseTasks> tasks;
     private final RestClient client;
     private final TransactionTemplate transactions;
 
     AiApi(RecruitmentApi accounts, ApiSupport data, ResumeStorage files, ObjectProvider<ParseTasks> tasks,
-          PlatformTransactionManager manager) {
+          PlatformTransactionManager manager, ResumeReader resumes) {
+        this.resumes = resumes;
         this.accounts = accounts;
         this.data = data;
         this.files = files;
@@ -183,7 +185,8 @@ class AiApi {
         switch (mode) {
             case "parse" -> {
                 payload.put("owner_id", owner);
-                payload.put("version", accounts.resume(request).get("version"));
+                var versions = data.db.queryForList("select version from resumes where candidate_id=?", Long.class, owner);
+                payload.put("version", versions.isEmpty() ? 0L : versions.getFirst());
                 if (input.get("file_id") != null) {
                     payload.put("file", filePayload(owner, ApiSupport.id(input.get("file_id"))));
                 } else {
@@ -195,11 +198,11 @@ class AiApi {
                         select j.title,j.requirements,j.skills from jobs j join companies c on j.company_id=c.id
                         where j.id=? and j.status='OPEN' and c.status='ACTIVE'
                         """, ApiSupport.id(input.get("job_id")));
-                var rows = data.rows("select content,version from resumes where candidate_id=?", owner);
-                if (rows.isEmpty()) throw ApiSupport.fail(HttpStatus.CONFLICT, "请先保存在线简历");
+                var resume = resumes.current(owner).value();
+                if (resume.version() == 0) throw ApiSupport.fail(HttpStatus.CONFLICT, "请先保存在线简历");
                 payload.put("job", job);
-                payload.put("resume", rows.getFirst().get("content"));
-                payload.put("version", rows.getFirst().get("version"));
+                payload.put("resume", resume.content());
+                payload.put("version", resume.version());
             }
             case "interview" -> {
                 var application = data.one("""

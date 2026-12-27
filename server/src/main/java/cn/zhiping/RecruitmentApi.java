@@ -27,11 +27,11 @@ class RecruitmentApi {
             """;
     static final String PUBLIC_JOB = JobQuery.VISIBLE;
     static final String APPLICANT = """
-            select a.id, a.status, a.applied_at, a.updated_at, a.resume_snapshot, a.resume_version,
-                a.resume_file_id as file_id, f.name as file_name, j.id as job_id, j.title, j.company_id,
+            select a.id, a.status, a.applied_at, a.updated_at, a.resume_version,
+                a.resume_file_id as file_id, j.id as job_id, j.title, j.company_id,
                 co.name as company, c.id as candidate_id, c.display_name as candidate
             from applications a join jobs j on j.id = a.job_id join accounts c on c.id = a.candidate_id
-            join companies co on co.id = j.company_id left join resume_files f on f.id = a.resume_file_id
+            join companies co on co.id = j.company_id and co.status = 'ACTIVE'
             """;
     private static final Set<String> CHANNELS = Set.of("社会招聘", "校园招聘", "海外招聘");
     private final JdbcTemplate db;
@@ -39,6 +39,7 @@ class RecruitmentApi {
     private final ApiSupport store;
     private final JobSearch jobSearch;
     private final JobCatalog catalog;
+    private final ResumeReader resumes;
     private final JobIndexSync jobIndexSync;
     private final DirectoryClient directory;
     private final String dummyHash;
@@ -46,7 +47,8 @@ class RecruitmentApi {
 
     RecruitmentApi(JdbcTemplate db, BCryptPasswordEncoder encoder, ApiSupport store,
                    java.util.Optional<LoginLimit> limit, JobSearch jobSearch, JobIndexSync jobIndexSync,
-                   DirectoryClient directory, JobCatalog catalog) {
+                   DirectoryClient directory, JobCatalog catalog, ResumeReader resumes) {
+        this.resumes = resumes;
         this.catalog = catalog;
         this.directory = directory;
         this.limit = limit;
@@ -145,10 +147,11 @@ class RecruitmentApi {
     }
 
     @GetMapping("/resume")
-    Map<String, Object> resume(HttpServletRequest request) {
+    Map<String, Object> resume(HttpServletRequest request, HttpServletResponse response) {
         var account = role(request, "CANDIDATE");
-        var rows = store.rows("select content, version, updated_at from resumes where candidate_id = ?", account.id());
-        return rows.isEmpty() ? Map.of("content", "", "version", 0) : rows.getFirst();
+        var result = resumes.current(account.id());
+        response.setHeader("X-Resume-Source", result.source());
+        return result.value().view();
     }
 
     @PutMapping(path = "/resume", consumes = "application/json")
@@ -168,7 +171,7 @@ class RecruitmentApi {
                 """, account.id(), content, version);
         db.update("insert into resume_versions (candidate_id, version, content) values (?,?,?)",
                 account.id(), version, content);
-        return resume(request);
+        return resumes.inTransaction(account.id()).view();
     }
 
     @PostMapping(path = "/jobs/{jobId}/applications", consumes = "application/json")
@@ -309,9 +312,18 @@ class RecruitmentApi {
     }
 
     @GetMapping("/recruiter/applications")
-    List<Map<String, Object>> applicants(HttpServletRequest request) {
+    List<Map<String, Object>> applicants(HttpServletRequest request, HttpServletResponse response) {
         var account = role(request, "RECRUITER");
-        return store.rows(APPLICANT + " where j.company_id = ? order by a.applied_at desc, a.id desc", account.companyId());
+        var rows = store.rows(APPLICANT + " where j.company_id = ? order by a.applied_at desc, a.id desc",
+                account.companyId());
+        var snapshots = resumes.snapshots(account.companyId(), rows);
+        for (var row : rows) {
+            var snapshot = snapshots.value().get(((Number) row.get("id")).longValue());
+            row.put("resume_snapshot", snapshot.content());
+            row.put("file_name", snapshot.fileName());
+        }
+        response.setHeader("X-Resume-Source", snapshots.source());
+        return rows;
     }
 
     @PatchMapping(path = "/recruiter/applications/{id}", consumes = "application/json")

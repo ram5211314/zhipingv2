@@ -54,6 +54,10 @@ async function check(base) {
     });
     if (r.headers.has("set-cookie") && actor) cookies[actor] = r.headers.get("set-cookie").split(";")[0];
     const data = raw ? await r.text() : await r.json();
+    if (method === "GET" && r.ok && /^\/(resume|recruiter\/applications)(?:\?|$)/.test(path)) {
+      assert.equal(r.headers.get("X-Resume-Source"), "database");
+      assert.match(r.headers.get("Cache-Control"), /no-store/);
+    }
     if (method === "GET" && r.ok && /^\/jobs(?:[/?]|$)/.test(path)) {
       assert.equal(r.headers.get("X-Job-Source"), "database");
       const rows = Array.isArray(data) ? data : data.items ?? [data];
@@ -100,6 +104,9 @@ async function check(base) {
   const xPub = await get("/workspace", X);
   const adminPub = await get("/workspace", A);
   const cw = await get("/workspace", C);
+  assert.equal(cw.resumeFilesSource,"database");
+  assert.equal(qPub.files,undefined);
+  assert.equal(adminPub.files,undefined);
   assert.equal(cw.interviews.filter(i => i.status === "SCHEDULED").length, 1);
   assert.equal(qPub.approvals.length,3);
   assert.equal((await get("/recruiter/applications",Q)).filter(x=>x.status==="SUBMITTED"&&x.resume_snapshot).length,3);
@@ -119,8 +126,13 @@ async function check(base) {
   console.log("PASS public, scoped workspaces, filters, statistics");
 
   const initial = await get("/resume", C);
+  await get("/resume", undefined, 401);
+  await get("/resume?candidateId="+candidate.id, Q, 403);
+  await get("/resume", A, 403);
+  await get("/recruiter/applications", C, 403);
   const vA = await put("/resume", C, {content:"示例版本 A",version:initial.version});
   assert.equal(vA.version,initial.version+1);
+  assert.deepEqual(await get("/resume?candidateId="+admin.id,C),vA);
   const retries = await Promise.all([1,2,3,4].map(()=>post("/jobs/"+qingheJob.id+"/applications",C,{content:vA.content,version:vA.version})));
   const a1 = retries[0];
   const afterApply = (await get("/workspace",Q)).recruiterStats;
@@ -140,6 +152,8 @@ async function check(base) {
   const qa = await get("/recruiter/applications",Q);
   const xa = await get("/recruiter/applications",X);
   assert.equal(qa.find(x=>x.id===a1.id).resume_snapshot,vA.content);
+  assert.equal(qa.find(x=>x.id===a1.id).resume_version,vA.version);
+  assert.deepEqual(await get("/recruiter/applications?companyId="+xinghe.companyId,Q),qa);
   assert.equal(xa.find(x=>x.id===a2.id).resume_snapshot,current.content);
   assert.ok(!qa.some(x=>x.id===a2.id)&&!xa.some(x=>x.id===a1.id));
   await patch("/recruiter/applications/"+a1.id,X,{status:"VIEWED"},404);
@@ -190,6 +204,8 @@ async function check(base) {
   const file = new FormData();
   file.set("file", new Blob(["附件简历演示"],{type:"text/plain"}),"简历.txt");
   const uploaded = await post("/files",C,file);
+  const attachment = (await get("/workspace?candidateId="+admin.id,C)).files.find(f=>f.id===uploaded.id);
+  assert.deepEqual(attachment,{id:uploaded.id,name:uploaded.name,size:uploaded.size});
   assert.equal((await request("/files/"+uploaded.id,{actor:C,raw:true})), "附件简历演示");
   await get("/files/"+uploaded.id,Q,403);
   const approval = await action("approval",Q,{title:"验收职位",department:"工程",count:1,reason:"测试自动化"});
@@ -217,6 +233,12 @@ async function check(base) {
   assert.deepEqual(await get("/jobs?q="+encodeURIComponent("验收职位")+"&company_id="+xinghe.companyId), []);
   assert.equal((await query("验收职位")).items[0]?.id, created.id);
   const a3 = await post("/jobs/"+created.id+"/applications",C,{file_id:uploaded.id});
+  const submitted = (await get("/recruiter/applications",Q)).find(row=>row.id===a3.id);
+  assert.equal(submitted.file_id,uploaded.id);
+  assert.equal(submitted.file_name,uploaded.name);
+  assert.equal(submitted.resume_snapshot,"附件简历："+uploaded.name);
+  assert.equal(submitted.resume_version,null);
+  console.log("PASS private resume versions, scoped attachment metadata and immutable recruiter snapshots");
   assert.equal(await request("/applications/"+a3.id+"/file",{actor:Q,raw:true}),"附件简历演示");
   await get("/applications/"+a3.id+"/file",X,404);
   await action("editJob",Q,{...input,id:created.id,title:"验收职位已编辑"});

@@ -17,6 +17,8 @@ on:
       - users/**
       - companies/**
       - jobs/**
+      - resumes/**
+      - tests/resumes-smoke.py
       - tests/jobs-smoke.py
       - tests/principals-smoke.py
       - discovery/**
@@ -63,11 +65,13 @@ jobs:
         run: |
           python3 tests/attachments-smoke.py
           python3 tests/tasks-smoke.py
+      - name: Verify private resume reads, application snapshots and recovery
+        run: python3 tests/resumes-smoke.py
       - name: Collect diagnostics
         if: failure()
         run: |
           docker compose ps -a
-          docker compose logs --tail=75 gateway server ai search kafka objects analytics notifications users companies jobs
+          docker compose logs --tail=75 gateway server ai search kafka objects analytics notifications users companies jobs resumes
           docker compose logs --tail=50 nacos | grep -Ei 'started successfully|failed to start|caused by:' || true
       - name: Save deployment images and installation scripts
         run: bash deploy/export.sh
