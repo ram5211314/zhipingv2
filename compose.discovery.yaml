@@ -1,3 +1,8 @@
+# Keep headroom for backup and probes on the 60-connection demo database.
+x-service-pool: &service-pool
+  SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+  SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+
 services:
   server:
     environment:
@@ -48,6 +53,7 @@ services:
         aliases: [notice-rpc]
     mem_limit: 448m
     environment:
+      <<: *service-pool
       JAVA_TOOL_OPTIONS: "-Xms48m -Xmx192m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai"
       SERVER_ADDRESS: 0.0.0.0
       ZHIPING_NACOS_URL: http://nacos:8848
@@ -75,6 +81,7 @@ services:
         aliases: [users-rpc]
     mem_limit: 448m
     environment:
+      <<: *service-pool
       JAVA_TOOL_OPTIONS: "-Xms48m -Xmx192m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai"
       SERVER_ADDRESS: 0.0.0.0
       SERVER_PORT: "8094"
@@ -103,6 +110,7 @@ services:
         aliases: [companies-rpc]
     mem_limit: 448m
     environment:
+      <<: *service-pool
       JAVA_TOOL_OPTIONS: "-Xms48m -Xmx192m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai"
       SERVER_ADDRESS: 0.0.0.0
       SERVER_PORT: "8095"
@@ -131,6 +139,7 @@ services:
         aliases: [jobs-rpc]
     mem_limit: 448m
     environment:
+      <<: *service-pool
       JAVA_TOOL_OPTIONS: "-Xms48m -Xmx192m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai"
       SERVER_ADDRESS: 0.0.0.0
       SERVER_PORT: "8096"
@@ -159,6 +168,7 @@ services:
         aliases: [resumes-rpc]
     mem_limit: 448m
     environment:
+      <<: *service-pool
       JAVA_TOOL_OPTIONS: "-Xms48m -Xmx192m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai"
       SERVER_ADDRESS: 0.0.0.0
       SERVER_PORT: "8097"

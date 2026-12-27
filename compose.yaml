@@ -80,6 +80,8 @@ services:
       JAVA_TOOL_OPTIONS: "-Xms48m -Xmx192m -XX:ActiveProcessorCount=2 -Duser.timezone=Asia/Shanghai"
       SERVER_ADDRESS: 0.0.0.0
       ZHIPING_ANALYTICS_TOKEN: "${ANALYTICS_TOKEN:?Run bash deploy/start.sh first}"
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
       ZHIPING_MYSQL_USER: zhiping_stats
       ZHIPING_MYSQL_PASSWORD: "${STATS_PASSWORD:?Run bash deploy/start.sh first}"
       ZHIPING_MYSQL_URL: "jdbc:mysql://db:3306/zhiping?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai&sslMode=REQUIRED"
@@ -123,6 +125,7 @@ services:
       ZHIPING_ANALYTICS_URL: http://analytics:8092
       ZHIPING_ANALYTICS_TOKEN: "${ANALYTICS_TOKEN:?Run bash deploy/start.sh first}"
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "8"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "2"
       ZHIPING_MYSQL_USER: zhiping
       ZHIPING_MYSQL_PASSWORD: "${DB_PASSWORD:?Run bash deploy/start.sh first}"
       ZHIPING_MYSQL_URL: "jdbc:mysql://db:3306/zhiping?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai&sslMode=REQUIRED"

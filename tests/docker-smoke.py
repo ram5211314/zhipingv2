@@ -4,6 +4,7 @@ import json
 import os
 import re
 import runpy
+import subprocess
 import sys
 import urllib.request
 from pathlib import Path
@@ -11,6 +12,24 @@ from pathlib import Path
 base = "http://127.0.0.1:" + os.getenv("WEB_PORT", "8090")
 mode = sys.argv[1]
 assert mode in ("write", "verify")
+
+
+def check_connection_budget():
+    # Inspect only connection counts. Do not print the resolved Compose configuration or credentials.
+    config = json.loads(subprocess.check_output(["docker", "compose", "config", "--format", "json"], timeout=20))
+    pools = [service["environment"] for service in config["services"].values()
+             if "ZHIPING_MYSQL_USER" in service.get("environment", {})]
+    maximum = sum(int(pool["SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE"]) for pool in pools)
+    idle = sum(int(pool["SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE"]) for pool in pools)
+    query = "SELECT @@max_connections; SHOW GLOBAL STATUS LIKE 'Threads_connected';"
+    response = subprocess.check_output([
+        "docker", "compose", "exec", "-T", "db", "sh", "-ec",
+        'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -N -B -u "$MYSQL_USER" -e "$1"', "pool-check", query,
+    ], text=True, timeout=20)
+    limit, _, connected = response.split()
+    assert 0 < idle <= maximum <= int(limit) - 10, "insufficient MySQL headroom for maintenance"
+    assert int(connected) < int(limit) - 5, "too few MySQL connections left for backup and probes"
+    print(f"PASS MySQL pools={len(pools)} max={maximum} idle={idle} connected={connected} limit={limit}")
 
 
 def client():
@@ -70,4 +89,5 @@ else:
     print("PASS persisted Redis session and confirmed MongoDB draft")
 assert resume["content"] == marker
 assert api(session, "/ai/chat", {"question": "我的投递进度"})["text"]
+check_connection_budget()
 print("PASS", mode, "assets, roles, gateway, MySQL, independent analytics and offline assistant")
