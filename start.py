@@ -14,6 +14,12 @@ LOGS = BASE / ".local"
 RELEASE = BASE / "runtime"
 
 
+def local_h2_url(path):
+    # The Windows launcher may stop Java immediately after a successful write.
+    # Flush each local commit before acknowledging it to the browser.
+    return f"jdbc:h2:file:{path};MODE=MySQL;DATABASE_TO_LOWER=TRUE;WRITE_DELAY=0"
+
+
 def jar(module, project):
     packaged = RELEASE / f"{module}.jar"
     if packaged.is_file():
@@ -43,6 +49,8 @@ def main():
     processes = []
     def launch(name, args):
         env = os.environ.copy()
+        if name == "server" and not env.get("SPRING_PROFILES_ACTIVE"):
+            env.setdefault("SPRING_DATASOURCE_URL", local_h2_url("./.local/zhiping"))
         if name != "ai":
             env.pop("DEEPSEEK_API_KEY", None)
         else:

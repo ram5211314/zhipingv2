@@ -16,7 +16,7 @@ import time
 import urllib.request
 import webbrowser
 
-from start import BASE, LOGS, RELEASE, jar, listening
+from start import BASE, LOGS, RELEASE, jar, listening, local_h2_url
 
 
 HOST = "127.0.0.1"
@@ -324,7 +324,7 @@ def main():
             )
             server_env = {
                 "SPRING_PROFILES_ACTIVE": "redis",
-                "SPRING_DATASOURCE_URL": f"jdbc:h2:file:{db.as_posix()};MODE=MySQL;DATABASE_TO_LOWER=TRUE",
+                "SPRING_DATASOURCE_URL": local_h2_url(db.as_posix()),
                 "SPRING_DATA_REDIS_HOST": HOST,
                 "SPRING_DATA_REDIS_PORT": str(REDIS_PORT),
                 "SPRING_DATA_REDIS_PASSWORD": password,
