@@ -38,7 +38,8 @@ if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then
     echo '独立通知服务需要 Kafka，请用 --full 启动。' >&2
     exit 1
   fi
-  for name in USERS_TOKEN COMPANIES_TOKEN JOBS_TOKEN RESUMES_TOKEN USERS_PASSWORD COMPANIES_PASSWORD JOBS_PASSWORD RESUMES_PASSWORD; do
+  for name in USERS_TOKEN COMPANIES_TOKEN JOBS_TOKEN RESUMES_TOKEN APPLICATIONS_TOKEN \
+    USERS_PASSWORD COMPANIES_PASSWORD JOBS_PASSWORD RESUMES_PASSWORD APPLICATIONS_PASSWORD; do
     if ! grep -q "^${name}=" .env; then
       printf '\n%s=%s\n' "$name" "$(random_hex)" >> .env
     fi
@@ -52,7 +53,7 @@ if [[ -f images.tar.gz ]]; then
   docker load -i images.tar.gz
 else
   targets=(server gateway analytics ai)
-  if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then targets+=(notifications users companies jobs resumes); fi
+  if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then targets+=(notifications users companies jobs resumes applications); fi
   docker compose -f compose.yaml -f compose.build.yaml --parallel 1 build "${targets[@]}"
   docker compose pull db redis mongo
 fi
@@ -110,6 +111,19 @@ GRANT SELECT (id,candidate_id,name,size) ON zhiping.resume_files TO 'zhiping_res
 GRANT SELECT (id,candidate_id,job_id,resume_snapshot,resume_version,resume_file_id) ON zhiping.applications TO 'zhiping_resumes'@'%';
 GRANT SELECT (id,company_id) ON zhiping.jobs TO 'zhiping_resumes'@'%';
 GRANT SELECT (id,status) ON zhiping.companies TO 'zhiping_resumes'@'%';
+CREATE USER IF NOT EXISTS 'zhiping_applications'@'%' IDENTIFIED BY '$APPLICATIONS_PASSWORD';
+ALTER USER 'zhiping_applications'@'%' IDENTIFIED BY '$APPLICATIONS_PASSWORD';
+GRANT SELECT (id,display_name,role,company_id,status,session_version) ON zhiping.accounts TO 'zhiping_applications'@'%';
+GRANT SELECT (id,name,mark,status) ON zhiping.companies TO 'zhiping_applications'@'%';
+GRANT SELECT (id,company_id,title,status,salary,city,district,education,experience) ON zhiping.jobs TO 'zhiping_applications'@'%';
+GRANT SELECT (id,candidate_id,job_id,status,applied_at,updated_at,resume_version,resume_file_id) ON zhiping.applications TO 'zhiping_applications'@'%';
+GRANT SELECT (id,application_id,status,changed_at,note) ON zhiping.application_events TO 'zhiping_applications'@'%';
+GRANT SELECT (candidate_id,content,version) ON zhiping.resumes TO 'zhiping_applications'@'%';
+GRANT SELECT (id,candidate_id,name) ON zhiping.resume_files TO 'zhiping_applications'@'%';
+GRANT INSERT (candidate_id,job_id,resume_snapshot,resume_version,resume_file_id,status), UPDATE (status,updated_at) ON zhiping.applications TO 'zhiping_applications'@'%';
+GRANT INSERT (application_id,status,note) ON zhiping.application_events TO 'zhiping_applications'@'%';
+GRANT INSERT (account_id,content) ON zhiping.notice_tasks TO 'zhiping_applications'@'%';
+GRANT INSERT (account_id,action,target) ON zhiping.audit_logs TO 'zhiping_applications'@'%';
 SQL
 fi
 docker compose up --no-build --pull never -d --wait --wait-timeout 240

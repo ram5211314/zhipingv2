@@ -31,6 +31,10 @@
 !resumes/pom.xml
 !resumes/src/
 !resumes/src/**
+!applications/
+!applications/pom.xml
+!applications/src/
+!applications/src/**
 !server/
 !server/pom.xml
 !server/src/

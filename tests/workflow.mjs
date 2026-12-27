@@ -54,6 +54,9 @@ async function check(base) {
     });
     if (r.headers.has("set-cookie") && actor) cookies[actor] = r.headers.get("set-cookie").split(";")[0];
     const data = raw ? await r.text() : await r.json();
+    if (r.ok && /^\/(?:jobs\/\d+\/applications|applications|recruiter\/applications(?:\/\d+)?)(?:\?|$)/.test(path)) {
+      assert.equal(r.headers.get("X-Application-Source"), "database");
+    }
     if (method === "GET" && r.ok && /^\/(resume|recruiter\/applications)(?:\?|$)/.test(path)) {
       assert.equal(r.headers.get("X-Resume-Source"), "database");
       assert.match(r.headers.get("Cache-Control"), /no-store/);
@@ -158,7 +161,12 @@ async function check(base) {
   assert.ok(!qa.some(x=>x.id===a2.id)&&!xa.some(x=>x.id===a1.id));
   await patch("/recruiter/applications/"+a1.id,X,{status:"VIEWED"},404);
   await patch("/recruiter/applications/"+a1.id,Q,{status:"OFFER"},409);
-  await patch("/recruiter/applications/"+a1.id,Q,{status:"VIEWED"});
+  for (let i=0;i<2;i++) await patch("/recruiter/applications/"+a1.id,Q,{status:"VIEWED"});
+  await patch("/recruiter/applications/"+a1.id,Q,{status:"INTERVIEW"},409);
+  assert.deepEqual((await get("/applications",C)).find(x=>x.id===a1.id).history.map(e=>e.status),["SUBMITTED","VIEWED"]);
+  assert.ok((await get("/recruiter/applications?status=VIEWED&job_id="+qingheJob.id,Q)).some(x=>x.id===a1.id));
+  assert.deepEqual(await get("/recruiter/applications?job_id="+qingheJob.id,X),[]);
+  await get("/recruiter/applications?status=INVALID",Q,400);
   await action("note",Q,{application_id:a1.id,content:"示例内部备注"});
   assert.equal((await get("/workspace",Q)).notes[0].content,"示例内部备注");
   assert.equal((await get("/workspace",C)).notes,undefined);

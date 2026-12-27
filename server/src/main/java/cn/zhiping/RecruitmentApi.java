@@ -1,5 +1,6 @@
 package cn.zhiping;
 
+import cn.zhiping.applications.core.ApplicationCommands;
 import cn.zhiping.jobs.core.JobQuery;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
@@ -26,13 +27,6 @@ class RecruitmentApi {
             from jobs j join companies c on c.id = j.company_id
             """;
     static final String PUBLIC_JOB = JobQuery.VISIBLE;
-    static final String APPLICANT = """
-            select a.id, a.status, a.applied_at, a.updated_at, a.resume_version,
-                a.resume_file_id as file_id, j.id as job_id, j.title, j.company_id,
-                co.name as company, c.id as candidate_id, c.display_name as candidate
-            from applications a join jobs j on j.id = a.job_id join accounts c on c.id = a.candidate_id
-            join companies co on co.id = j.company_id and co.status = 'ACTIVE'
-            """;
     private static final Set<String> CHANNELS = Set.of("社会招聘", "校园招聘", "海外招聘");
     private final JdbcTemplate db;
     private final BCryptPasswordEncoder encoder;
@@ -40,6 +34,7 @@ class RecruitmentApi {
     private final JobSearch jobSearch;
     private final JobCatalog catalog;
     private final ResumeReader resumes;
+    private final ApplicationService applications;
     private final JobIndexSync jobIndexSync;
     private final DirectoryClient directory;
     private final String dummyHash;
@@ -47,7 +42,8 @@ class RecruitmentApi {
 
     RecruitmentApi(JdbcTemplate db, BCryptPasswordEncoder encoder, ApiSupport store,
                    java.util.Optional<LoginLimit> limit, JobSearch jobSearch, JobIndexSync jobIndexSync,
-                   DirectoryClient directory, JobCatalog catalog, ResumeReader resumes) {
+                   DirectoryClient directory, JobCatalog catalog, ResumeReader resumes, ApplicationService applications) {
+        this.applications = applications;
         this.resumes = resumes;
         this.catalog = catalog;
         this.directory = directory;
@@ -174,67 +170,31 @@ class RecruitmentApi {
         return resumes.inTransaction(account.id()).view();
     }
 
+    private ApplicationCommands.Actor actor(User account, HttpServletRequest request) {
+        var session = request.getSession(false);
+        if (session == null || !(session.getAttribute("accountVersion") instanceof Long version)) {
+            throw fail(HttpStatus.UNAUTHORIZED, "请重新登录");
+        }
+        return new ApplicationCommands.Actor(account.id(), version, account.companyId());
+    }
+
     @PostMapping(path = "/jobs/{jobId}/applications", consumes = "application/json")
-    @Transactional
-    Map<String, Object> apply(@PathVariable long jobId, @RequestBody(required = false) Submission body,
-                              HttpServletRequest request) {
+    ApplicationCommands.Result apply(@PathVariable long jobId, @RequestBody(required = false) Submission body,
+                                      HttpServletRequest request, HttpServletResponse response) {
         var account = role(request, "CANDIDATE");
-        long companyId = ((Number) store.one("select company_id from jobs where id = ?", jobId).get("company_id")).longValue();
-        var company = store.one("select status from companies where id = ? for update", companyId);
-        var job = store.one("select title, status from jobs where id = ? for update", jobId);
-        var existing = store.rows("select id, status from applications where job_id = ? and candidate_id = ? for update",
-                jobId, account.id());
-        if (!existing.isEmpty()) {
-            return existing.getFirst();
-        }
-        if (!"OPEN".equals(job.get("status")) || !"ACTIVE".equals(company.get("status"))) {
-            throw fail(HttpStatus.CONFLICT, "该职位已停止接受投递");
-        }
-        Long fileId = body == null ? null : body.file_id();
-        Long version = null;
-        String snapshot;
-        if (fileId != null) {
-            var attachment = store.one("select name from resume_files where id = ? and candidate_id = ?",
-                    fileId, account.id());
-            snapshot = "附件简历：" + attachment.get("name");
-        } else {
-            var resumes = store.rows("select content, version from resumes where candidate_id = ? for update", account.id());
-            if (resumes.isEmpty()) {
-                throw fail(HttpStatus.CONFLICT, "请先保存在线简历或选择附件");
-            }
-            snapshot = (String) resumes.getFirst().get("content");
-            version = ((Number) resumes.getFirst().get("version")).longValue();
-            if (body != null && ((body.version() != null && !version.equals(body.version()))
-                    || (body.content() != null && !snapshot.equals(body.content().strip())))) {
-                throw fail(HttpStatus.CONFLICT, "简历版本已更新，请重新预览后投递");
-            }
-        }
-        long id = store.insert("""
-                insert into applications (candidate_id, job_id, resume_snapshot, resume_version, resume_file_id, status)
-                values (?,?,?,?,?,'SUBMITTED')
-                """, account.id(), jobId, snapshot, version, fileId);
-        event(id, "SUBMITTED", "简历已投递");
-        store.notice(account.id(), "你已成功投递「" + job.get("title") + "」");
-        store.notifyCompany(companyId, "「" + job.get("title") + "」收到一份新投递");
-        return Map.of("id", id, "status", "SUBMITTED");
+        var command = new ApplicationCommands.Submission(actor(account, request), jobId,
+                body == null ? null : body.file_id(), body == null ? null : body.content(),
+                body == null ? null : body.version());
+        var result = applications.submit(command);
+        response.setHeader("X-Application-Source", result.source());
+        return result.value();
     }
 
     @GetMapping("/applications")
-    List<Map<String, Object>> applications(HttpServletRequest request) {
-        var account = role(request, "CANDIDATE");
-        var rows = store.rows("""
-                select a.id, a.status, a.applied_at, a.updated_at, a.resume_version, a.resume_file_id as file_id,
-                    j.id as job_id, j.company_id, j.title, j.salary, j.city, j.district, j.education, j.experience,
-                    c.name as company, c.mark
-                from applications a join jobs j on j.id = a.job_id join companies c on c.id = j.company_id
-                where a.candidate_id = ? order by a.applied_at desc, a.id desc
-                """, account.id());
-        var events = store.rows("""
-                select e.application_id, e.status, e.changed_at, e.note from application_events e
-                join applications a on a.id = e.application_id where a.candidate_id = ? order by e.id
-                """, account.id()).stream().collect(java.util.stream.Collectors.groupingBy(row -> row.get("application_id")));
-        rows.forEach(row -> row.put("history", events.getOrDefault(row.get("id"), List.of())));
-        return rows;
+    List<Map<String, Object>> applications(HttpServletRequest request, HttpServletResponse response) {
+        var result = applications.candidates(role(request, "CANDIDATE").id());
+        response.setHeader("X-Application-Source", result.source());
+        return result.value();
     }
 
     @GetMapping("/recruiter/jobs")
@@ -312,10 +272,13 @@ class RecruitmentApi {
     }
 
     @GetMapping("/recruiter/applications")
-    List<Map<String, Object>> applicants(HttpServletRequest request, HttpServletResponse response) {
+    List<Map<String, Object>> applicants(HttpServletRequest request, HttpServletResponse response,
+            @RequestParam(defaultValue = "") String status,
+            @RequestParam(name = "job_id", required = false) Long jobId) {
         var account = role(request, "RECRUITER");
-        var rows = store.rows(APPLICANT + " where j.company_id = ? order by a.applied_at desc, a.id desc",
-                account.companyId());
+        var result = applications.applicants(account.companyId(), status, jobId);
+        response.setHeader("X-Application-Source", result.source());
+        var rows = result.value();
         var snapshots = resumes.snapshots(account.companyId(), rows);
         for (var row : rows) {
             var snapshot = snapshots.value().get(((Number) row.get("id")).longValue());
@@ -327,47 +290,21 @@ class RecruitmentApi {
     }
 
     @PatchMapping(path = "/recruiter/applications/{id}", consumes = "application/json")
-    @Transactional
-    Map<String, Object> advance(@PathVariable long id, @RequestBody Change body, HttpServletRequest request) {
+    Map<String, Object> advance(@PathVariable long id, @RequestBody Change body, HttpServletRequest request,
+                                HttpServletResponse response) {
         var account = role(request, "RECRUITER");
-        lockCompany(account);
-        var application = ownApplication(account, id, true);
-        String status = required(body.status(), 20, "状态");
-        transition(account, application, status);
-        return Map.of("status", status);
+        var result = applications.advance(new ApplicationCommands.Progress(actor(account, request),
+                id, required(body.status(), 20, "状态")));
+        response.setHeader("X-Application-Source", result.source());
+        return Map.of("status", result.value().status());
     }
 
     void transition(User account, Map<String, Object> application, String next) {
-        String current = (String) application.get("status");
-        if (current.equals(next)) {
-            return;
-        }
-        var choices = switch (current) {
-            case "SUBMITTED" -> Set.of("VIEWED", "REJECTED");
-            case "VIEWED" -> Set.of("INTERVIEW", "REJECTED");
-            case "INTERVIEW" -> Set.of("OFFER", "REJECTED");
-            default -> Set.of();
-        };
-        if (!choices.contains(next)) {
-            throw fail(HttpStatus.CONFLICT, "当前阶段不能变更为该状态");
-        }
-        long id = ((Number) application.get("id")).longValue();
-        long candidateId = ((Number) application.get("candidate_id")).longValue();
-        db.update("update applications set status=?, updated_at=current_timestamp where id=?", next, id);
-        String description = switch (next) {
-            case "VIEWED" -> "招聘方已查看简历";
-            case "INTERVIEW" -> "招聘方邀请你面试";
-            case "OFFER" -> "招聘方已发出录用通知";
-            case "REJECTED" -> "本次投递已结束";
-            default -> throw new IllegalStateException("未知投递状态");
-        };
-        event(id, next, description);
-        store.notice(candidateId, "「" + application.get("title") + "」" + description);
-        store.audit(account.id(), "更新投递进度", id);
+        applications.interviewTransaction().transition(account.id(), application, next);
     }
 
     void event(long id, String status, String note) {
-        db.update("insert into application_events (application_id, status, note) values (?,?,?)", id, status, note);
+        applications.interviewTransaction().event(id, status, note);
     }
 
     Map<String, Object> ownApplication(User recruiter, long id, boolean lock) {
