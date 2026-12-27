@@ -224,12 +224,23 @@ async function check(base) {
   assert.equal(publicView.settings,undefined);
   await action("member",A,{id:admin.id,department:"运营",permissions:["users"]},409);
   await action("userStatus",A,{id:admin.id,status:"DISABLED"},409);
+  await post("/session","idleRecruiter",{username:X,password:"demo-zhire"});
+  await post("/session","idleCandidate",{username:C,password:"demo-zhire"});
   await action("companyStatus",A,{id:xinghe.companyId,status:"DISABLED",reason:"验收停用"});
   await get("/jobs/"+xingheJob.id,undefined,404);
   await get("/recruiter/jobs",X,403);
+  await post("/session","blockedRecruiter",{username:X,password:"demo-zhire"},403);
+  await get("/session","idleCandidate");
+  await get("/recruiter/jobs",Q);
+  await action("companyStatus",A,{id:xinghe.companyId,status:"ACTIVE"});
+  await get("/session","idleRecruiter",401);
+  await post("/session",X,{username:X,password:"demo-zhire"});
+  await get("/recruiter/jobs",X);
   await action("userStatus",A,{id:candidate.id,status:"DISABLED",reason:"验收停用"});
   await get("/session",C,401);
   await action("userStatus",A,{id:candidate.id,status:"ACTIVE"});
+  await get("/session","idleCandidate",401);
+  console.log("PASS disabled company login, idle session revocation and unrelated accounts");
   await get("/session",C,401);
   console.log("PASS attachment access, approval and review workflow, reports, settings, permission guards and session invalidation");
 }

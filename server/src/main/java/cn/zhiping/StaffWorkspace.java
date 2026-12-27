@@ -229,6 +229,12 @@ class StaffWorkspace {
                         ? optional(body.get("reason"), 500, "认证意见") : required(body.get("reason"), 500, "处置原因");
                 var company = store.one("select status from companies where id=? for update", id);
                 store.db.update("update companies set status=?,reason=? where id=?", status, reason, id);
+                if ("ACTIVE".equals(company.get("status")) && !"ACTIVE".equals(status)) {
+                    store.db.update("""
+                            update accounts set session_version=session_version+1
+                            where company_id=? and role='RECRUITER'
+                            """, id);
+                }
                 if ("ACTIVE".equals(status) != "ACTIVE".equals(company.get("status"))) {
                     jobIndexSync.enqueueCompany(id);
                 }

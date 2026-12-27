@@ -49,9 +49,9 @@ MySQL 存储附件元数据、正式简历和解析任务。旧 BLOB 仍可读�
 
 首次选择模式后，后续维护请使用相同的 Compose 配置。关闭对象存储会使已迁移到对象存储的附件暂时无法读取。停用 Kafka 会暂停队列中尚未处理的通知及解析，重新启用后可继续处理。
 
-## 独立统计、通知服务与 Nacos
+## 用户、企业、统计、通知服务与 Nacos
 
-完整模式在上述十个容器基础上增加独立通知服务和单节点 Nacos，内存上限分别为 448 MiB 和 896 MiB。Windows 和七服务模式仍由主服务处理通知。完整模式在维护终端执行以下命令。每次打开新终端时重新设置 COMPOSE_FILE。
+完整模式共 14 个容器。在十容器模式基础上增加独立用户、企业和通知服务（各限 448 MiB）和单节点 Nacos（限 896 MiB）。Windows 和七服务模式仍由主服务处理身份、企业和通知。完整模式在维护终端执行以下命令。每次打开新终端时重新设置 COMPOSE_FILE。
 
 ```bash
 export COMPOSE_FILE=compose.yaml:compose.search.yaml:compose.tasks.yaml:compose.discovery.yaml
@@ -67,7 +67,11 @@ docker compose ps
 
 管理端的 stats.source 和招聘端的 recruiterStats.source 分别表示统计来源。analytics-service 代表独立服务，database 代表主服务查询数据库。两个服务各自维护发现缓存。统计服务不可用时，通知仍能独立投递。恢复后主服务自动切回。统计账号仅获授权读取聚合所需的列，不能读取简历正文及面试地点。更新原有部署请按原模式重新执行启动脚本，补充统计账号的只读列权限。
 
-此单机演示仅在隔离的 registry 网络上开放 Nacos，未启用客户端 API 鉴权。不要发布 Nacos、统计和通知服务端口。多租户或不可信网络需要单独配置注册中心鉴权及加密通信。
+用户、企业两个只读服务可在仓库根目录分别执行 `mvn -f users/pom.xml package` 和 `mvn -f companies/pom.xml package` 构建。启动脚本为每个服务配置独立的内部令牌和 MySQL 只读列权限。用户服务不读取密码，企业服务不读取认证意见。管理端企业审核明细由主服务校验权限后查询。
+
+检查招聘账号的 /api/workspace 返回值。identitySource 为 users-service 表示用户查询走独立服务，companySource 为 companies-service 表示公开企业目录走独立服务，database 表示直接查询业务库。服务停机时，主服务仍须逐次校验账号状态、会话版本、企业归属和企业状态。没有缓存授权结果。账号或企业停用后，恢复启用也需要重新登录。升级前的旧会话没有角色和企业标记，升级后首次访问需重新登录。
+
+此单机演示仅在隔离的 registry 网络上开放 Nacos，未启用客户端 API 鉴权。不要发布 Nacos 或内部业务服务端口。多租户或不可信网络需要单独配置注册中心鉴权及加密通信。
 
 ## 从个人电脑访问
 

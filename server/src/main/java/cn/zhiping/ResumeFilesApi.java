@@ -54,8 +54,7 @@ class ResumeFilesApi {
     ResponseEntity<byte[]> applicationFile(@PathVariable long id, HttpServletRequest request) {
         var account = recruitment.user(request);
         if ("RECRUITER".equals(account.role())) {
-            var recruiter = recruitment.role(request, "RECRUITER");
-            return file(storage.recruiterApplication(id, recruiter.companyId()));
+            return file(storage.recruiterApplication(id, account.companyId()));
         }
         RecruitmentApi.requireRole(account, "CANDIDATE");
         return file(storage.candidateApplication(id, account.id()));

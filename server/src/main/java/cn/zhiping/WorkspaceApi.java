@@ -26,9 +26,11 @@ class WorkspaceApi {
     private final ObjectMapper mapper;
 
     private final NotificationClient notifications;
+    private final DirectoryClient directory;
 
     WorkspaceApi(RecruitmentApi recruitment, ApiSupport store, StaffWorkspace staff, ObjectMapper mapper,
-                 NotificationClient notifications) {
+                 NotificationClient notifications, DirectoryClient directory) {
+        this.directory = directory;
         this.notifications = notifications;
         this.recruitment = recruitment;
         this.store = store;
@@ -49,18 +51,21 @@ class WorkspaceApi {
         }
         var permissions = account != null && "ADMIN".equals(account.role())
                 ? recruitment.permissions(account) : List.<String>of();
-        result.put("companies", companies(permissions.contains("companies")));
+        boolean manageCompanies = permissions.contains("companies");
+        var listings = manageCompanies ? null : directory.listings();
+        result.put("companies", listings == null ? companies(manageCompanies) : listings);
+        result.put("companySource", listings == null ? "database" : "companies-service");
         result.put("fairs", fairs(account, permissions.contains("fairs")));
         if (account == null) {
             return result;
         }
+        result.put("identitySource", request.getAttribute("identitySource"));
         var history = notifications.history(account.id());
         result.put("noticeSource", history == null ? "database" : "notifications-service");
         result.put("notices", history == null ? notices(account.id()) : history);
         switch (account.role()) {
             case "CANDIDATE" -> candidateWorkspace(account, result);
             case "RECRUITER" -> {
-                recruitment.role(request, "RECRUITER");
                 result.put("messages", messages(account));
                 staff.recruiterWorkspace(account, result);
             }

@@ -15,6 +15,14 @@
 !notifications/pom.xml
 !notifications/src/
 !notifications/src/**
+!users/
+!users/pom.xml
+!users/src/
+!users/src/**
+!companies/
+!companies/pom.xml
+!companies/src/
+!companies/src/**
 !server/
 !server/pom.xml
 !server/src/

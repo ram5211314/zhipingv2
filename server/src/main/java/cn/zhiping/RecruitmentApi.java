@@ -37,11 +37,14 @@ class RecruitmentApi {
     private final ApiSupport store;
     private final JobSearch jobSearch;
     private final JobIndexSync jobIndexSync;
+    private final DirectoryClient directory;
     private final String dummyHash;
     private final java.util.Optional<LoginLimit> limit;
 
     RecruitmentApi(JdbcTemplate db, BCryptPasswordEncoder encoder, ApiSupport store,
-                   java.util.Optional<LoginLimit> limit, JobSearch jobSearch, JobIndexSync jobIndexSync) {
+                   java.util.Optional<LoginLimit> limit, JobSearch jobSearch, JobIndexSync jobIndexSync,
+                   DirectoryClient directory) {
+        this.directory = directory;
         this.limit = limit;
         this.db = db;
         this.encoder = encoder;
@@ -75,10 +78,12 @@ class RecruitmentApi {
                 || login == null || !"ACTIVE".equals(login.status())) {
             throw fail(HttpStatus.UNAUTHORIZED, "账号或密码不正确，或账号已停用");
         }
+        if ("RECRUITER".equals(login.user().role())) requireActiveCompany(login.user().companyId());
         invalidate(request);
         var session = request.getSession();
         session.setAttribute("accountId", login.user().id());
         session.setAttribute("accountVersion", login.version());
+        session.setAttribute("accountScope", scope(login.user()));
         return Map.of("user", login.user());
     }
 
@@ -389,17 +394,49 @@ class RecruitmentApi {
         if (session == null || !(session.getAttribute("accountId") instanceof Long accountId)) {
             return null;
         }
-        var rows = db.query("""
-                select id,display_name,role,company_id,status,session_version from accounts where id = ?
-                """, (row, n) -> new Login(new User(row.getLong("id"), row.getString("display_name"),
-                row.getString("role"), row.getObject("company_id", Long.class)), null,
-                row.getString("status"), row.getLong("session_version")), accountId);
-        if (rows.isEmpty() || !"ACTIVE".equals(rows.getFirst().status())
-                || !Long.valueOf(rows.getFirst().version()).equals(session.getAttribute("accountVersion"))) {
+        var account = directory.account(accountId);
+        request.setAttribute("identitySource", account == null ? "database" : "users-service");
+        if (account == null) {
+            var rows = db.query("""
+                    select id,display_name,role,company_id,status,session_version from accounts where id = ?
+                    """, (row, n) -> new DirectoryClient.Account(row.getLong("id"), row.getString("display_name"),
+                    row.getString("role"), row.getObject("company_id", Long.class), row.getString("status"),
+                    row.getLong("session_version")), accountId);
+            account = rows.isEmpty() ? null : rows.getFirst();
+        }
+        if (account == null || !account.validFor(accountId) || !"ACTIVE".equals(account.status())) {
             invalidate(request);
             return null;
         }
-        return rows.getFirst().user();
+        var user = new User(account.id(), account.name(), account.role(), account.companyId());
+        if (!scope(user).equals(session.getAttribute("accountScope"))) {
+            invalidate(request);
+            return null;
+        }
+        if ("RECRUITER".equals(user.role()) && !companyActive(user.companyId())) {
+            invalidate(request);
+            throw fail(HttpStatus.FORBIDDEN, "企业尚未通过认证或已停用");
+        }
+        if (!account.version().equals(session.getAttribute("accountVersion"))) {
+            invalidate(request);
+            return null;
+        }
+        return user;
+    }
+
+    private static String scope(User user) {
+        return user.role() + "/" + user.companyId();
+    }
+
+    private boolean companyActive(Long id) {
+        if (id == null || id <= 0) return false;
+        var company = directory.company(id);
+        if (company != null) return "ACTIVE".equals(company.status());
+        return db.queryForList("select status from companies where id=?", String.class, id).contains("ACTIVE");
+    }
+
+    private void requireActiveCompany(Long id) {
+        if (!companyActive(id)) throw fail(HttpStatus.FORBIDDEN, "企业尚未通过认证或已停用");
     }
 
     private void invalidate(HttpServletRequest request) {
@@ -420,9 +457,6 @@ class RecruitmentApi {
     User role(HttpServletRequest request, String expectedRole) {
         var account = user(request);
         requireRole(account, expectedRole);
-        if ("RECRUITER".equals(expectedRole)) {
-            activeCompany(account, false);
-        }
         return account;
     }
 
@@ -433,11 +467,8 @@ class RecruitmentApi {
     }
 
     void lockCompany(User recruiter) {
-        activeCompany(recruiter, true);
-    }
-
-    private void activeCompany(User recruiter, boolean lock) {
-        var statuses = db.queryForList("select status from companies where id = ?" + (lock ? " for update" : ""),
+        // External lookups cannot replace the transaction's local company lock.
+        var statuses = db.queryForList("select status from companies where id = ? for update",
                 String.class, recruiter.companyId());
         if (statuses.isEmpty() || !"ACTIVE".equals(statuses.getFirst())) {
             throw fail(HttpStatus.FORBIDDEN, "企业尚未通过认证或已停用");

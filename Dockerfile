@@ -29,6 +29,20 @@ COPY discovery/src/ /src/discovery/src/
 RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
     mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
 
+FROM maven-base AS users-build
+WORKDIR /src/users
+COPY users/ ./
+COPY discovery/src/ /src/discovery/src/
+RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
+    mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
+
+FROM maven-base AS companies-build
+WORKDIR /src/companies
+COPY companies/ ./
+COPY discovery/src/ /src/discovery/src/
+RUN --mount=type=cache,id=zhiping-maven,target=/root/.m2/repository,sharing=locked \
+    mvn -s /opt/maven-central.xml -B -ntp -DskipTests package || mvn -B -ntp -DskipTests package
+
 FROM maven-base AS gateway-build
 WORKDIR /src/gateway
 COPY gateway/ ./
@@ -53,6 +67,14 @@ EXPOSE 8092
 FROM java-base AS notifications
 COPY --from=notifications-build /src/notifications/target/notifications-service-*.jar /app/app.jar
 EXPOSE 8093
+
+FROM java-base AS users
+COPY --from=users-build /src/users/target/users-service-*.jar /app/app.jar
+EXPOSE 8094
+
+FROM java-base AS companies
+COPY --from=companies-build /src/companies/target/companies-service-*.jar /app/app.jar
+EXPOSE 8095
 
 FROM java-base AS gateway
 COPY --from=gateway-build /src/gateway/target/gateway-*.jar /app/app.jar

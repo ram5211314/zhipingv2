@@ -33,9 +33,18 @@ done
 if ! grep -q '^NACOS_SIGNING_KEY=' .env; then
   printf '\nNACOS_SIGNING_KEY=%s\n' "$(random_hex | base64)" >> .env
 fi
-if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* && "${COMPOSE_FILE:-}" != *compose.tasks.yaml* ]]; then
-  echo '独立通知服务需要 Kafka，请用 --full 启动。' >&2
-  exit 1
+if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then
+  if [[ "$COMPOSE_FILE" != *compose.tasks.yaml* ]]; then
+    echo '独立通知服务需要 Kafka，请用 --full 启动。' >&2
+    exit 1
+  fi
+  for name in USERS_TOKEN COMPANIES_TOKEN USERS_PASSWORD COMPANIES_PASSWORD; do
+    if ! grep -q "^${name}=" .env; then
+      printf '\n%s=%s\n' "$name" "$(random_hex)" >> .env
+    fi
+    printf -v "$name" '%s' "${!name:-$(sed -n "s/^${name}=//p" .env)}"
+    [[ "${!name}" =~ ^[0-9a-fA-F]{48}$ ]] || { echo "$name 需要 48 位十六进制字符串。" >&2; exit 1; }
+  done
 fi
 docker compose config -q
 if [[ -f images.tar.gz ]]; then
@@ -43,7 +52,7 @@ if [[ -f images.tar.gz ]]; then
   docker load -i images.tar.gz
 else
   targets=(server gateway analytics ai)
-  if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then targets+=(notifications); fi
+  if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then targets+=(notifications users companies); fi
   docker compose -f compose.yaml -f compose.build.yaml --parallel 1 build "${targets[@]}"
   docker compose pull db redis mongo
 fi
@@ -84,6 +93,12 @@ CREATE USER IF NOT EXISTS 'zhiping_notice'@'%' IDENTIFIED BY '$notice_password';
 ALTER USER 'zhiping_notice'@'%' IDENTIFIED BY '$notice_password';
 GRANT SELECT, DELETE ON zhiping.notice_tasks TO 'zhiping_notice'@'%';
 GRANT SELECT, INSERT, UPDATE (is_read) ON zhiping.notices TO 'zhiping_notice'@'%';
+CREATE USER IF NOT EXISTS 'zhiping_users'@'%' IDENTIFIED BY '$USERS_PASSWORD';
+ALTER USER 'zhiping_users'@'%' IDENTIFIED BY '$USERS_PASSWORD';
+GRANT SELECT (id,display_name,role,company_id,status,session_version) ON zhiping.accounts TO 'zhiping_users'@'%';
+CREATE USER IF NOT EXISTS 'zhiping_companies'@'%' IDENTIFIED BY '$COMPANIES_PASSWORD';
+ALTER USER 'zhiping_companies'@'%' IDENTIFIED BY '$COMPANIES_PASSWORD';
+GRANT SELECT (id,name,industry,mark,intro,address,size,status) ON zhiping.companies TO 'zhiping_companies'@'%';
 SQL
 fi
 docker compose up --no-build --pull never -d --wait --wait-timeout 240
