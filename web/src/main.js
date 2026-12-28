@@ -3,6 +3,7 @@ import { ArrowDownToLine, ArrowLeft, ArrowRight, Bell, BriefcaseBusiness, Buildi
 import { api } from './api'
 import Staff from './staff/index.js'
 import AiPanel from './ai/index.js'
+import ResumeRecommendations from './ai/recommendations.js'
 import template from './shell.html?raw'
 import './style.css'
 
@@ -66,7 +67,7 @@ const routeFromHash = () => {
 }
 
 createApp({
-  components: { Staff, AiPanel, Ico, Logo, JobCard },
+  components: { Staff, AiPanel, ResumeRecommendations, Ico, Logo, JobCard },
   template,
   setup() {
     const route = ref(routeFromHash())
@@ -119,6 +120,8 @@ createApp({
     const dialog = ref(null)
     const aiMode = ref('')
     const aiJob = ref(null)
+    const recommendationScope = ref(null)
+    const recommendationEditScope = ref(null)
     const currentApplication = ref(null)
     const editingSection = ref(null)
     const previewText = ref('')
@@ -317,6 +320,8 @@ createApp({
       menuOpen.value = false
       if (dialog.value !== 'login') dialog.value = null
       aiMode.value = ''
+      recommendationScope.value = null
+      clearRecommendationEdit()
       const target = scrollPositions.get(location.hash || '#/') || 0
       nextTick(() => {
         window.scrollTo(0, target)
@@ -446,13 +451,17 @@ createApp({
     const sessionChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('zhiping-session') : null
     onMounted(() => {
       if (sessionChannel) sessionChannel.onmessage = () => {
-        if (aiMode.value === 'chat') {
+        if (recommendationScope.value || recommendationEditScope.value) {
+          recommendationSessionChanged()
+        } else if (aiMode.value === 'chat') {
           aiMode.value = ''
           window.location.reload()
         }
       }
       window.addEventListener('hashchange', routeChanged)
       window.addEventListener('keydown', onKey)
+      window.addEventListener('focus', checkRecommendationEditorOnFocus)
+      document.addEventListener('visibilitychange', checkRecommendationEditorOnFocus)
       boot()
       interval = setInterval(() => {
         if (user.value && !staff.value && !busy.value && !document.hidden) {
@@ -466,6 +475,8 @@ createApp({
       sessionChannel?.close()
       window.removeEventListener('hashchange', routeChanged)
       window.removeEventListener('keydown', onKey)
+      window.removeEventListener('focus', checkRecommendationEditorOnFocus)
+      document.removeEventListener('visibilitychange', checkRecommendationEditorOnFocus)
       clearTimeout(toastTimer)
       clearInterval(interval)
       if (previewObject.value) URL.revokeObjectURL(previewObject.value)
@@ -524,6 +535,14 @@ createApp({
     watch(() => activeChat.value?.messages.length, () => {
       nextTick(() => { if (conversationEl.value) conversationEl.value.scrollTop = conversationEl.value.scrollHeight })
     })
+
+    watch([() => user.value?.id, () => user.value?.role], () => {
+      recommendationScope.value = null
+      if (recommendationEditScope.value) {
+        clearRecommendationEdit()
+        dialog.value = null
+      }
+    }, { flush: 'sync' })
 
     function changeCity(value) {
       city.value = value
@@ -635,6 +654,7 @@ createApp({
         login.value.password = ''
         pending.value = null
       }
+      if (dialog.value === 'edit-resume') clearRecommendationEdit()
       dialog.value = null
     }
 
@@ -767,7 +787,10 @@ createApp({
     }
 
     function saveResume() {
+      const editingAccount = user.value?.id
       run(async () => {
+        if (!editingAccount || !sameId(editingAccount, user.value?.id)) return
+        const recommendationEdit = recommendationEditScope.value
         const { key } = editingSection.value
         const sections = { ...resumeParts.value, [key]: resumeEdit.value.trim() }
         const content = key === 'full' ? resumeEdit.value.trim() : [
@@ -775,8 +798,16 @@ createApp({
           sections.other,
         ].filter(Boolean).join('\n')
         if (!content) return flash('请先填写简历内容', true)
-        await api('/resume', 'PUT', { content, ...(resume.value.version == null ? {} : { version: resume.value.version }) })
-        await loadResume()
+        if (recommendationEdit && !await verifyRecommendationEditor(recommendationEdit)) return
+        const saved = await api('/resume', 'PUT', { content, expectedAccountId: editingAccount,
+          ...(resume.value.version == null ? {} : { version: resume.value.version }) })
+        if (recommendationEdit) {
+          if (!await verifyRecommendationEditor(recommendationEdit)) return
+          resume.value = saved
+          recommendationScope.value = recommendationEdit.filters
+        } else {
+          await loadResume()
+        }
         if (key === 'full') aiDraft.value = ''
         closeDialog()
         flash('简历已保存')
@@ -905,6 +936,79 @@ createApp({
       })
     }
 
+    function openRecommendations() {
+      secure(() => {
+        if (staff.value || !['jobs', 'resume'].includes(page.value)) return
+        recommendationScope.value = page.value === 'jobs'
+          ? Object.fromEntries(jobSearchFilterKeys.filter(key => filters[key]).map(key => [key, filters[key]]))
+          : { city: city.value }
+      })
+    }
+
+    function clearRecommendationEdit() {
+      if (!recommendationEditScope.value) return
+      recommendationEditScope.value = null
+      resumeEdit.value = ''
+    }
+
+    function recommendationSessionChanged() {
+      recommendationScope.value = null
+      if (recommendationEditScope.value) closeDialog()
+      clearRecommendationEdit()
+      resume.value = { content: '', version: null }
+      window.location.reload()
+    }
+
+    async function verifyRecommendationEditor(context) {
+      if (recommendationEditScope.value !== context) return false
+      try {
+        const { user: current } = await api('/session')
+        if (recommendationEditScope.value !== context) return false
+        if (current?.role === 'CANDIDATE' && sameId(current.id, context.accountId)) return true
+        recommendationSessionChanged()
+      } catch (err) {
+        if (recommendationEditScope.value !== context) return false
+        if (err.status === 401 || err.status === 403) recommendationSessionChanged()
+        else {
+          clearRecommendationEdit()
+          if (dialog.value === 'edit-resume') closeDialog()
+          flash('暂时无法确认当前账号，请重新打开简历编辑。', true)
+        }
+      }
+      return false
+    }
+
+    function checkRecommendationEditorOnFocus() {
+      if (recommendationEditScope.value && !document.hidden) verifyRecommendationEditor(recommendationEditScope.value)
+    }
+
+    async function editFromRecommendations() {
+      if (!recommendationScope.value || !user.value) return
+      recommendationEditScope.value = { filters: recommendationScope.value, accountId: user.value.id }
+      const context = recommendationEditScope.value
+      recommendationScope.value = null
+      try {
+        const saved = await api('/resume')
+        if (!await verifyRecommendationEditor(context)) return
+        resume.value = saved
+        editingSection.value = { key: 'full', label: '编辑在线简历' }
+        resumeEdit.value = saved.content || ''
+        dialog.value = 'edit-resume'
+      } catch (err) {
+        if (recommendationEditScope.value !== context) return
+        if (err.status === 401 || err.status === 403) recommendationSessionChanged()
+        else {
+          clearRecommendationEdit()
+          flash(err.message, true)
+        }
+      }
+    }
+
+    function openRecommendedJob(id) {
+      recommendationScope.value = null
+      go('job', id)
+    }
+
     function openAiCitation(citation) {
       if (citation.kind === 'job') go('job', citation.id)
       else if (citation.kind === 'application') go('applications', citation.id)
@@ -1028,6 +1132,7 @@ createApp({
       recommendations, filteredJobs, splitJob, splitList, jobListStatus, retryJobList, companies, company, companyJobs, visibleCompanies, companyQuery, industry, companySize, companyCount, companyRegion, companyTab, companyPageTab,
       visibleChats, activeChat, chatJob, messageQuery, messageTab, messageSelected, messageText, unread, upcoming, appStage, appPeriod, expanded,
       resume, resumeTab, resumeParts, completion, resumeEdit, aiDraft, uploadInput, conversationEl, dialog, aiMode, aiJob, currentApplication, editingSection,
+      recommendationScope, openRecommendations, editFromRecommendations, openRecommendedJob, recommendationSessionChanged,
       previewText, previewObject, printing, sharedResume, applyJob, applyFile, applyReady, applicationReceipt, profileEdit, reportBody, login, busy, notice, error, loadError, menuOpen,
       categoryRows, hotWords, topNav, personalLinks, demoAccounts, stages, resumeSections, related, listedJobs, profileStats, filteredApplications, privatePages,
       date, dateOnly, sameId, jobsFor, go, goHome, back, boot, changeCity, openMap, search, selectSplit, clearFilters, selectIntent, openIntent, saveIntent, askLogin, privateNav, fill, submitLogin, closeDialog, logout,

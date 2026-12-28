@@ -31,8 +31,7 @@ final class MatchEvidence {
     static JsonNode verify(JsonNode result, Map<String, Object> job, Current resume) {
         require(result != null && result.isObject() && number(result.path("owner_id")) == resume.candidateId()
                 && number(result.path("version")) == resume.version());
-        var labels = Arrays.stream(job.get("skills").toString().split("[,，、/]"))
-                .map(s -> EDGE_SPACES.matcher(s).replaceAll("")).filter(s -> !s.isEmpty()).distinct().toList();
+        var labels = labels(job);
         var input = result.path("rows");
         require(input.isArray() && input.size() == labels.size());
 
@@ -106,7 +105,12 @@ final class MatchEvidence {
         return response;
     }
 
-    private static Pattern skill(String label) {
+    static List<String> labels(Map<String, Object> job) {
+        return Arrays.stream(job.get("skills").toString().split("[,，、/]"))
+                .map(s -> EDGE_SPACES.matcher(s).replaceAll("")).filter(s -> !s.isEmpty()).distinct().toList();
+    }
+
+    static Pattern skill(String label) {
         var forms = ALIASES.getOrDefault(label.toLowerCase(Locale.ROOT), List.of(label));
         String choices = forms.stream().map(Pattern::quote).collect(Collectors.joining("|"));
         return Pattern.compile("(?<![a-z0-9_+#])(?<![a-z0-9_][.])(?:" + choices + ")(?![a-z0-9_+#]|[.][a-z])",

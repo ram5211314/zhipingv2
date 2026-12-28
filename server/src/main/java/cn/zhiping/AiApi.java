@@ -32,10 +32,13 @@ class AiApi {
     private final RestClient client;
     private final CandidateChat chat;
     private final InterviewPractice practice;
+    private final ResumeRecommendations recommendations;
     private final TransactionTemplate transactions;
 
     AiApi(RecruitmentApi accounts, ApiSupport data, ResumeStorage files, ObjectProvider<ParseTasks> tasks,
-          PlatformTransactionManager manager, ResumeReader resumes, CandidateChat chat, InterviewPractice practice) {
+          PlatformTransactionManager manager, ResumeReader resumes, CandidateChat chat, InterviewPractice practice,
+          ResumeRecommendations recommendations) {
+        this.recommendations = recommendations;
         this.practice = practice;
         this.chat = chat;
         this.resumes = resumes;
@@ -88,7 +91,7 @@ class AiApi {
             if (!version.isIntegralNumber() || !version.canConvertToLong() || version.longValue() < 0) {
                 throw ApiSupport.fail(HttpStatus.BAD_GATEWAY, "草稿版本无效，请重新解析");
             }
-            return accounts.saveResume(new RecruitmentApi.Resume(content, version.longValue()), request);
+            return accounts.saveResume(new RecruitmentApi.Resume(content, version.longValue(), owner), request);
         });
         try {
             deleteDraft(owner, id);
@@ -148,7 +151,7 @@ class AiApi {
         long owner = accounts.role(request, "CANDIDATE").id();
         String content = ApiSupport.required(input.get("content"), 12000, "简历");
         var saved = parseTasks().confirm(owner, id,
-                version -> accounts.saveResume(new RecruitmentApi.Resume(content, version), request));
+                version -> accounts.saveResume(new RecruitmentApi.Resume(content, version, owner), request));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(saved);
     }
 
@@ -189,6 +192,18 @@ class AiApi {
     ResponseEntity<Map<String, Boolean>> verify(@RequestBody CandidateChat.Verification input, HttpServletRequest request) {
         chat.verify(accounts.role(request, "CANDIDATE").id(), input.citations());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("valid", true));
+    }
+
+    @PostMapping(path = "/recommendations", consumes = "application/json")
+    ResponseEntity<JsonNode> recommend(@RequestBody JsonNode input, HttpServletRequest request) {
+        var result = recommendations.find(input, () -> accounts.role(request, "CANDIDATE").id(), client);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
+    }
+
+    @PostMapping(path = "/recommendations/verify", consumes = "application/json")
+    ResponseEntity<Map<String, Object>> verifyReport(@RequestBody JsonNode input, HttpServletRequest request) {
+        var result = recommendations.verify(input, accounts.role(request, "CANDIDATE").id());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
 
     @PostMapping(path = "/interview", consumes = "application/json")

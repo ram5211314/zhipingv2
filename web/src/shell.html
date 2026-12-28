@@ -101,6 +101,7 @@
               <button v-for="term in intents" :key="term" type="button" :class="{ active: intentActive === term }" @click="selectIntent(term)">{{ term }} · {{ city }}</button>
               <button type="button" aria-label="添加求职意向" @click="openIntent"><ico name="plus" :size="19" /></button>
             </div>
+            <button type="button" class="c-btn c-recommend-entry" data-testid="resume-recommendations-open" @click="openRecommendations"><ico name="sparkles" :size="16" />按简历找职位</button>
             <section class="c-search-area c-search-compact">
               <div class="c-search-row">
                 <form class="c-search" @submit.prevent="search()">
@@ -300,6 +301,7 @@
         <article class="c-panel c-resume-doc">
           <div v-if="resumeTab === 'online'" class="c-resume-main">
             <div class="c-resume-header"><div><h1>{{ workspace.profile.name || user.name }}</h1><p>{{ workspace.profile.city || city }} · {{ workspace.profile.status || '在职，考虑机会' }}</p><div class="c-mobile-resume-progress"><small>简历完整度 <strong>{{ completion }}%</strong></small><progress :value="completion" max="100"></progress></div></div><img src="/art/lin.webp" alt=""></div>
+            <button type="button" class="c-btn c-recommend-entry" data-testid="resume-recommendations-open" @click="openRecommendations"><ico name="sparkles" :size="16" />按简历找职位</button>
             <div v-if="aiDraft" class="c-draft-notice"><ico name="sparkles" /> 有待核对的解析草稿 <button class="c-link" type="button" @click="openEdit('full', '核对解析草稿')">继续核对</button></div>
             <section v-for="[key, label] in resumeSections" :key="key" class="c-resume-section">
               <div class="c-row"><h2>{{ label }}</h2><button type="button" class="c-link" :aria-label="'编辑' + label" @click="openEdit(key, label)">{{ resumeParts[key] ? '编辑' : '添加' }} <ico :name="resumeParts[key] ? 'file' : 'plus'" :size="15" /></button></div>
@@ -443,6 +445,9 @@
     </section>
   </div>
   <div v-if="notice" class="c-toast" :class="{ error }" role="status">{{ notice }}</div>
+  <resume-recommendations v-if="recommendationScope && user" :key="user.id" :account-id="user.id"
+    :filters="recommendationScope" @close="recommendationScope = null" @details="openRecommendedJob"
+    @edit="editFromRecommendations" @session-change="recommendationSessionChanged"></resume-recommendations>
   <ai-panel v-if="aiMode && user" :key="aiMode + ':' + user.id" :account-id="user.id" :mode="aiMode" :job="aiJob" :resume="resume.content" :file-id="aiJob?.fileId" @close="aiMode = ''" @draft="acceptDraft" @saved="draftSaved" @citation="openAiCitation"></ai-panel>
   <article v-if="printing" class="c-print-resume"><h1>{{ workspace.profile.name || user.name }} · 简历</h1><div>{{ resume.content }}</div></article>
 </div>

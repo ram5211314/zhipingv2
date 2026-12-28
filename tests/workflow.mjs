@@ -19,7 +19,8 @@ const analyzer = createServer(async (request, response) => {
     const output = await analyze(JSON.parse(Buffer.concat(chunks).toString()));
     response.writeHead(200, {"Content-Type":"application/json"});
     response.end(JSON.stringify(output));
-  } catch {
+  } catch (error) {
+    if (error instanceof assert.AssertionError) console.error(error);
     response.writeHead(500).end();
   }
 });
@@ -170,6 +171,8 @@ async function check(base) {
   const saves = await Promise.all([1,2].map(()=>put("/resume",C,{content:"并发版本",version:vB.version},[200,409])));
   assert.equal(saves.filter(x=>x.version).length,1);
   const current = await get("/resume", C);
+  await put("/resume",C,{content:"其他窗口的草稿",version:current.version,expectedAccountId:admin.id},409);
+  assert.deepEqual(await get("/resume", C), current);
   await post("/jobs/"+xingheJob.id+"/applications",C,{content:vA.content,version:vA.version},409);
   const a2 = await post("/jobs/"+xingheJob.id+"/applications",C,{content:current.content,version:current.version});
   const same = await post("/jobs/"+qingheJob.id+"/applications",C,{content:vB.content,version:vB.version});
@@ -314,9 +317,57 @@ async function check(base) {
     analyze = () => rejected;
     await match(502);
   }
+  const recommend = (status,generate=false) => post("/ai/recommendations", C, {
+    city:"杭州",category:"技术",channel:"校园招聘",experience:"1–3年",district:"西湖区",generate
+  }, status);
+  const briefing = {...output, id:created.id, remote:false, guide:[{row:1,line:1,focus:"action"}]};
+  const review = (item, enabled=false, generate=false) => body => {
+    // An unavailable encoder must not prevent exact skill retrieval.
+    if (body.texts) throw Error("encoder unavailable");
+    assert.equal(body.owner_id,candidate.id);
+    assert.equal(body.version,sample.version);
+    assert.equal(body.resume,sample.content);
+    assert.equal(body.generate,generate);
+    assert.deepEqual(body.jobs.map(j=>j.id),[created.id]);
+    return {enabled,items:[item]};
+  };
+  analyze = review(briefing);
+  const batch = await recommend(200);
+  assert.equal(batch.semantic,"unavailable");
+  assert.equal(batch.items.length,1);
+  const jobReport = batch.items[0];
+  assert.equal(jobReport.rows[0].citations[0].quote,"使用 Java 开发接口");
+  assert(!JSON.stringify(batch).includes("伪造原文"));
+  assert(!JSON.stringify(batch).includes("内部字段"));
+  const stamp = {version:sample.version,items:[{id:created.id,stamp:jobReport.stamp}]};
+  assert.equal((await post("/ai/recommendations/verify",C,stamp)).content,sample.content);
+  analyze = review({...briefing,remote:true,guide:[{row:1,line:1,focus:"result"}]},true,true);
+  const guided = (await recommend(200,true)).items[0];
+  assert.equal(guided.remote,true);
+  assert.match(guided.rows[0].question,/效果/);
+  assert.deepEqual(guided.rows[0].citations,jobReport.rows[0].citations);
+  assert.equal(guided.stamp,jobReport.stamp);
+  for (const change of [
+    {owner_id:admin.id},{version:sample.version-1},{id:created.id+1},{remote:true},
+    {guide:[{row:1,line:2,focus:"action"}]}, {guide:[{row:2,line:1,focus:"action"}]},
+    {guide:[{row:1,line:1,focus:"invented"}]}, {guide:[...briefing.guide,...briefing.guide]},
+    {rows:[{...output.rows[0],citations:[2]}]}
+  ]) {
+    analyze = review({...briefing,...change},true);
+    await recommend(502);
+  }
+  analyze = async body => {
+    const result = review(briefing)(body);
+    await put("/resume",C,{content:"更新后的简历使用 Java 开发接口",version:sample.version});
+    return result;
+  };
+  await recommend(409);
+  await post("/ai/recommendations/verify",C,stamp,409);
+  console.log("PASS resume retrieval, untrusted guide, evidence, fallback and version race");
+  const latest = await get("/resume",C);
   analyze = async () => {
-    await put("/resume",C,{content:"更新后的简历",version:sample.version});
-    return output;
+    await put("/resume",C,{content:"再次更新简历",version:latest.version});
+    return {...output,version:latest.version};
   };
   await match(409);
   console.log("PASS verified source lines, wrong owner/version, stale result and invalid evidence rejection");

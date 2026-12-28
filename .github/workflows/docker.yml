@@ -25,6 +25,8 @@ on:
       - tests/chat-smoke.py
       - tests/chat_tools.py
       - tests/interview_graph_test.py
+      - tests/recommendations-smoke.py
+      - tests/recommendations_service.py
       - tests/interview-smoke.py
       - tests/embedding_service.py
       - tests/matching_service.py
@@ -101,6 +103,10 @@ jobs:
         run: |
           docker compose exec -T ai python - < tests/interview_graph_test.py
           python3 tests/interview-smoke.py --docker
+      - name: Verify resume recommendations, citations, stale reports and recovery
+        run: |
+          docker compose exec -T ai python - < tests/recommendations_service.py
+          python3 tests/recommendations-smoke.py --docker
       - name: Measure service memory after assistant tests
         run: docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
       - name: Collect diagnostics

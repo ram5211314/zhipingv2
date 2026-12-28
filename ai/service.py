@@ -16,10 +16,11 @@ from zipfile import ZipFile
 from threading import Lock
 from typing import Annotated, Any, Literal
 
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Response
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, ValidationError
 
 import chat_tools
+import recommendations
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 DRAFT_LIFETIME = timedelta(days=1)
@@ -413,6 +414,28 @@ def match(data):
     return {"title": data.job["title"], "owner_id": data.owner_id, "version": data.version,
             "rows": rows, "groups": groups, "requirements": requirements,
             "text": f"简历版本 {data.version} · 逐项核对技能原文。\n" + "\n".join(notes)}
+
+
+@app.middleware("http")
+async def no_store_recommendations(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path == "/recommend/review":
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/recommend/review", dependencies=[Depends(recruitment_only)])
+def recommend_review(payload: Any = Body()):
+    try:
+        data = recommendations.ReviewRequest.model_validate(payload)
+    except ValidationError:
+        raise HTTPException(422, "职位推荐核对输入不符合要求") from None
+    matches = [
+        match(Input(mode="match", resume=data.resume, job=job.model_dump(exclude={"id"}),
+                    owner_id=data.owner_id, version=data.version))
+        for job in data.jobs
+    ]
+    return recommendations.review(data, matches, {skill: skill_forms(skill) for skill in SKILLS}, skill_pattern)
 
 
 class ReadPlan(BaseModel, extra="forbid"):

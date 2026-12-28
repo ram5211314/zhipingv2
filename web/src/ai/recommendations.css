@@ -1,0 +1,103 @@
+.candidate-app .c-recommend-entry {
+  border-color: #c6dbff;
+  background: #eef5ff;
+  color: #1547b9;
+  font-size: 13px;
+}
+.candidate-app .c-recommend-entry:hover { background: #dfedff; }
+.c-jobs-filter-box .c-recommend-entry { flex-shrink: 0; }
+.c-resume-main > .c-recommend-entry { margin: 12px 0 3px; }
+
+.c-recommend-dialog {
+  width: min(860px, calc(100% - 32px));
+  max-width: none;
+  max-height: min(87dvh, 820px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #dce7f8;
+  border-radius: 14px;
+  background: #fff;
+  color: #182842;
+  box-shadow: 0 20px 60px #112b5540;
+}
+.c-recommend-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.c-recommend-dialog::backdrop { background: #142c5066; }
+.c-recommend-header,
+.c-recommend-footer { display: flex; gap: 8px; align-items: center; padding: 12px 20px; background: #fff; }
+.c-recommend-header { justify-content: space-between; border-bottom: 1px solid var(--line); }
+.c-recommend-title { display: flex; gap: 10px; align-items: center; }
+.c-recommend-title > span { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: #eaf2ff; color: #164cc1; }
+.candidate-app .c-recommend-title h2 { margin: 0; }
+.candidate-app .c-recommend-close { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 8px; color: #40536d; }
+.candidate-app .c-recommend-close:hover { background: #eff4fd; }
+.c-recommend-footer { justify-content: flex-end; border-top: 1px solid var(--line); }
+.c-recommend-body { min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 20px; overflow-wrap: anywhere; }
+.c-recommend-intro { display: grid; gap: 8px; padding: 12px 14px; border-radius: 9px; background: #f3f7fd; }
+.c-recommend-intro > p { margin: 0; color: #32445f; }
+.c-recommend-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; font-size: 13px; }
+.c-recommend-filters span { padding: 3px 7px; border: 1px solid #dce7f6; border-radius: 5px; background: #fff; }
+.c-recommend-status { margin: 14px 0 0; padding: 15px 12px; border: 1px solid var(--line); border-radius: 8px; color: #3e526e; }
+.candidate-app .c-recommend-origin { margin: 12px 0 8px; color: #455a76; font-size: 13px; }
+.candidate-app .c-recommend-related { color: #69519c; font-size: 12px; }
+.candidate-app .c-recommend-report-header h3 { margin: 0 0 3px; }
+.candidate-app .c-recommend-report .c-recommend-requirements { margin-top: 10px; line-height: 1.55; }
+.candidate-app .c-recommend-report .c-recommend-rows p { margin-top: 6px; }
+.candidate-app .c-recommend-report .c-recommend-question strong { color: #284d84; }
+.c-recommend-intro small { line-height: 1.5; }
+.c-recommend-grid { display: grid; gap: 12px; grid-template-columns: minmax(160px, 1fr) minmax(0, 2.4fr); align-items: start; }
+.c-recommend-jobs { display: grid; gap: 7px; }
+.candidate-app .c-recommend-jobs button {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  text-align: left;
+}
+.c-recommend-jobs button > span { color: #4f6078; font-size: 13px; }
+.c-recommend-jobs button > b { color: #b72f2e; font-size: 13px; }
+.c-recommend-jobs button .c-recommend-match { justify-self: start; border-radius: 4px; padding: 2px 5px; color: #2453a0; background: #e0ecff; font-size: 11px; }
+.candidate-app .c-recommend-jobs button[aria-pressed="true"] { background: #eff5ff; border-color: #709af2; color: #16429c; }
+.c-recommend-report, .c-recommend-resume { min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; }
+.c-recommend-report-header, .c-recommend-row-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.c-recommend-report-header h3 { margin: 0; }
+.c-recommend-report-header .c-btn { font-size: 13px; padding: 6px 9px; }
+.c-recommend-requirements { margin: 10px 0 7px; white-space: pre-wrap; color: #34455f; }
+.c-recommend-note { margin: 9px 0; color: #52627a; font-size: 13px; line-height: 1.55; }
+.c-recommend-groups, .c-recommend-rows { display: grid; gap: 7px; margin: 10px 0 0; padding: 0; list-style: none; }
+.c-recommend-groups li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; padding: 7px 9px; background: #f1f5fc; border-radius: 6px; font-size: 13px; }
+.c-recommend-rows > li { min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.c-recommend-rows p { margin: 6px 0 0; line-height: 1.5; font-size: 14px; }
+.c-recommend-state { display: inline-flex; padding: 2px 6px; border-radius: 4px; color: #45546b; background: #e9edf5; white-space: nowrap; font-size: 12px; }
+.c-recommend-state[data-state="supported"] { color: #135b4f; background: #e4f6ef; }
+.c-recommend-state[data-state="uncertain"] { color: #774d06; background: #fff1d6; }
+.candidate-app .c-recommend-citation { display: grid; width: 100%; gap: 2px; margin-top: 7px; padding: 7px 9px; border-left: 2px solid #6596ed; border-radius: 3px; background: #f1f6ff; color: #17489a; text-align: left; font-size: 13px; }
+.candidate-app .c-recommend-citation:hover { background: #e5efff; }
+.c-recommend-citation span { font-weight: 650; }
+.c-recommend-question { color: #545f71; }
+.c-recommend-resume { margin-top: 12px; }
+.c-recommend-resume ol { margin: 10px 0 0; padding-left: 2.8em; color: #3a4e68; font-size: 14px; line-height: 1.6; }
+.c-recommend-resume li { min-height: 24px; padding: 2px 6px; white-space: pre-wrap; }
+.c-recommend-resume li[aria-current="true"] { background: #e8f1ff; color: #143f85; border-radius: 4px; outline: 2px solid #6393f2; }
+.c-recommend-model { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 12px; padding: 11px 13px; background: #f5f7fc; border-radius: 8px; color: #394d69; font-size: 13px; }
+.c-recommend-model > h3, .c-recommend-model > p { flex-basis: 100%; margin: 0; }
+.c-recommend-model > h3, .c-recommend-model > label { display: flex; align-items: center; gap: 5px; }
+.c-recommend-model > label { min-height: 36px; }
+
+@media (max-width: 760px) {
+  .c-jobs-filter-box .c-job-search-head { flex-wrap: wrap; gap: 4px; }
+  .c-job-search-head .c-recommend-entry { order: 2; width: 100%; }
+  .candidate-app .c-recommend-entry { min-height: 40px; }
+  .c-recommend-dialog { width: calc(100% - 16px); max-height: calc(100dvh - 16px); }
+  .c-recommend-header, .c-recommend-footer { padding: 8px 12px; }
+  .c-recommend-footer { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .c-recommend-footer .c-btn { flex: 1; min-height: 42px; }
+  .c-recommend-body { padding: 10px 12px; }
+  .c-recommend-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .c-recommend-jobs { grid-template-columns: repeat(auto-fit, minmax(85px, 1fr)); }
+  .candidate-app .c-recommend-jobs button { align-content: start; padding: 7px; font-size: 13px; }
+  .c-recommend-jobs button > span { font-size: 11px; }
+  .c-recommend-report, .c-recommend-resume { padding: 9px; }
+}

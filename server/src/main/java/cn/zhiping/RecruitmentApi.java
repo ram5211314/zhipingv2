@@ -168,6 +168,9 @@ class RecruitmentApi {
     @Transactional
     Map<String, Object> saveResume(@RequestBody Resume body, HttpServletRequest request) {
         var account = role(request, "CANDIDATE");
+        if (body.expectedAccountId() != null && body.expectedAccountId() != account.id()) {
+            throw fail(HttpStatus.CONFLICT, "登录账号已变化，请重新打开简历");
+        }
         String content = required(body.content(), 12000, "简历");
         store.one("select id from accounts where id = ? for update", account.id());
         var rows = db.queryForList("select version from resumes where candidate_id = ? for update", Long.class, account.id());
@@ -466,7 +469,7 @@ class RecruitmentApi {
     record User(long id, String name, String role, Long companyId) {}
     private record Login(User user, String hash, String status, long version) {}
     record Credentials(String username, String password) {}
-    record Resume(String content, Long version) {}
+    record Resume(String content, Long version, Long expectedAccountId) {}
     record Submission(Long file_id, String content, Long version) {}
     record Change(String status, String note) {}
     record JobInput(String title, String salary, String city, String experience, String education,

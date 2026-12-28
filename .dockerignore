@@ -8,6 +8,7 @@
 !ai/service.py
 !ai/chat_tools.py
 !ai/interview_graph.py
+!ai/recommendations.py
 !ai/bge.py
 !ai/prepare_model.py
 !ai/model-notice.md
