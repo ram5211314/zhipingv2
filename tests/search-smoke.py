@@ -185,6 +185,9 @@ def exercise():
         approve(admin, replay)
         check_search(guest, query, "database", [body_match])
         check_search(guest, f"{marker} 恢复记录员", "database", [replay])
+        fallback = api(guest, "/jobs/search?" + urlencode({"q": f"{marker} 恢复记录员", "mode": "hybrid"}))
+        assert fallback["source"] == "database" and fallback["semanticSource"] == "unavailable", fallback
+        assert [job["id"] for job in fallback["items"]] == [replay] and not fallback["semanticIds"], fallback
     finally:
         compose("start", "search")
 

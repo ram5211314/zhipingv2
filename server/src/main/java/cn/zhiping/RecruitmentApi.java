@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Set;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.boot.availability.ApplicationAvailability;
+import org.springframework.boot.availability.ReadinessState;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -32,6 +34,7 @@ class RecruitmentApi {
     private final BCryptPasswordEncoder encoder;
     private final ApiSupport store;
     private final JobSearch jobSearch;
+    private final ApplicationAvailability availability;
     private final JobCatalog catalog;
     private final ResumeReader resumes;
     private final ApplicationService applications;
@@ -40,10 +43,11 @@ class RecruitmentApi {
     private final String dummyHash;
     private final java.util.Optional<LoginLimit> limit;
 
-    RecruitmentApi(JdbcTemplate db, BCryptPasswordEncoder encoder, ApiSupport store,
+    RecruitmentApi(JdbcTemplate db, BCryptPasswordEncoder encoder, ApiSupport store, ApplicationAvailability availability,
                    java.util.Optional<LoginLimit> limit, JobSearch jobSearch, JobIndexSync jobIndexSync,
                    DirectoryClient directory, JobCatalog catalog, ResumeReader resumes, ApplicationService applications) {
         this.applications = applications;
+        this.availability = availability;
         this.resumes = resumes;
         this.catalog = catalog;
         this.directory = directory;
@@ -105,6 +109,7 @@ class RecruitmentApi {
                                   @RequestParam(defaultValue = "") String channel,
                                   @RequestParam(name = "company_id", required = false) Long companyId,
                                   HttpServletResponse response) {
+        ensureReady();
         var result = catalog.query(new JobQuery(optional(q, 160, "搜索词"), city, experience, education,
                 district, category, channel, companyId, null));
         response.setHeader("X-Job-Source", result.source());
@@ -122,11 +127,18 @@ class RecruitmentApi {
                                @RequestParam(defaultValue = "") String channel,
                                @RequestParam(name = "company_id", required = false) Long companyId,
                                HttpServletResponse response) {
+        ensureReady();
         var result = jobSearch.search(optional(q, 160, "搜索词"),
                 options(mode, Set.of("keyword", "hybrid"), "检索方式"),
                 new JobQuery(null, city, experience, education, district, category, channel, companyId, null));
         response.setHeader("X-Job-Source", result.catalogSource());
         return result;
+    }
+
+    private void ensureReady() {
+        if (availability.getReadinessState() != ReadinessState.ACCEPTING_TRAFFIC) {
+            throw fail(HttpStatus.SERVICE_UNAVAILABLE, "职位目录正在初始化，请稍后重试");
+        }
     }
 
     @GetMapping("/jobs/{id}")

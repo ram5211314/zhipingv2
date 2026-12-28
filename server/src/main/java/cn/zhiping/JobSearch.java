@@ -83,8 +83,10 @@ class JobSearch {
             }
             candidates.sort(Comparator.comparingDouble(Related::similarity).reversed()
                     .thenComparingLong(hit -> id(hit.job())));
+            // Avoid filling a filtered list with weak matches just because its best score is low.
+            int limit = best < .40 ? 2 : 5;
             for (var hit : candidates) {
-                if (added.size() == 5 || hit.similarity() < best - .035) break;
+                if (added.size() == limit || hit.similarity() < best - .025) break;
                 items.add(hit.job());
                 added.add(id(hit.job()));
             }

@@ -81,7 +81,7 @@ def main():
                 try:
                     req = urllib.request.Request(url + "api/jobs", headers={"X-Zhiping-Request": "web"})
                     with urllib.request.urlopen(req, timeout=3) as response:
-                        if response.status == 200 and response.read().strip() != b"[]":
+                        if response.status == 200:
                             break
                 except OSError:
                     pass
