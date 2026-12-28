@@ -416,7 +416,12 @@ createApp({
           const id = route.value.id || visibleChats.value[0]?.id
           if (id) await selectChat(id, false)
         }
-        if (['applications', 'interviews', 'profile'].includes(page.value)) await refreshPrivate()
+        if (['applications', 'interviews', 'profile'].includes(page.value)) {
+          await refreshPrivate()
+          if (token === routeRun && page.value === 'applications' && route.value.id) {
+            await revealApplication(route.value.id)
+          }
+        }
       } catch (err) {
         if (token === routeRun) loadError.value = err.message
       }
@@ -671,6 +676,7 @@ createApp({
         applications.value = []
         resume.value = { content: '', version: null }
         aiDraft.value = ''
+        aiMode.value = ''
         resumeEdit.value = ''
         messageText.value = ''
         sharedResume.value = null
@@ -889,6 +895,11 @@ createApp({
       })
     }
 
+    function openAiCitation(citation) {
+      if (citation.kind === 'job') go('job', citation.id)
+      else if (citation.kind === 'application') go('applications', citation.id)
+    }
+
     function draftSaved(saved) {
       aiMode.value = ''
       aiDraft.value = ''
@@ -962,6 +973,22 @@ createApp({
       expanded.value = expanded.value.includes(id) ? expanded.value.filter(value => value !== id) : [...expanded.value, id]
     }
 
+    async function revealApplication(id) {
+      const row = applications.value.find(item => sameId(item.id, id))
+      if (!row) {
+        flash('这条投递记录已无法查看。', true)
+        return
+      }
+      if (appStage.value && row.status !== appStage.value) appStage.value = ''
+      if (!filteredApplications.value.includes(row)) appPeriod.value = ''
+      if (!expanded.value.includes(row.id)) expanded.value = [...expanded.value, row.id]
+      await nextTick()
+      if (page.value !== 'applications' || !sameId(route.value.id, id)) return
+      const toggle = document.getElementById('application-' + id)?.querySelector('.c-application-toggle')
+      toggle?.focus({ preventScroll: true })
+      toggle?.scrollIntoView({ block: 'center' })
+    }
+
     function interviewFor(id) {
       return workspace.value.interviews.find(row => sameId(row.application_id, id) && row.status === 'SCHEDULED') ||
         workspace.value.interviews.find(row => sameId(row.application_id, id))
@@ -995,7 +1022,7 @@ createApp({
       categoryRows, hotWords, topNav, personalLinks, demoAccounts, stages, resumeSections, related, listedJobs, profileStats, filteredApplications, privatePages,
       date, dateOnly, sameId, jobsFor, go, goHome, back, boot, changeCity, openMap, search, selectSplit, clearFilters, selectIntent, openIntent, saveIntent, askLogin, privateNav, fill, submitLogin, closeDialog, logout,
       hasFlag, changeFlag, openApply, submitApplication, showPreview, openEdit, saveResume, uploadFile, downloadFile, exportResume, chat, selectChat, openShareResume, sendMessage,
-      showNotices, markAll, openAi, acceptDraft, draftSaved, openProfile, saveProfile, openReport, submitReport, shareUrl, joinFair, toggleExpand, interviewFor, openInterview, practice, listText, fileSize,
+      showNotices, markAll, openAi, openAiCitation, acceptDraft, draftSaved, openProfile, saveProfile, openReport, submitReport, shareUrl, joinFair, toggleExpand, interviewFor, openInterview, practice, listText, fileSize,
     }
   },
 }).mount('#app')

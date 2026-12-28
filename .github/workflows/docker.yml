@@ -22,6 +22,8 @@ on:
       - tests/fairs-smoke.py
       - tests/matching-smoke.py
       - tests/semantic-smoke.py
+      - tests/chat-smoke.py
+      - tests/chat_tools.py
       - tests/embedding_service.py
       - tests/matching_service.py
       - tests/matching_eval.py
@@ -89,7 +91,11 @@ jobs:
         run: |
           docker compose exec -T ai python - < tests/embedding_service.py
           python3 tests/semantic-smoke.py
-      - name: Measure service memory after semantic search
+      - name: Verify read-only assistant, citations, account isolation and recovery
+        run: |
+          docker compose exec -T ai python - < tests/chat_tools.py
+          python3 tests/chat-smoke.py
+      - name: Measure service memory after assistant tests
         run: docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
       - name: Collect diagnostics
         if: failure()

@@ -30,10 +30,12 @@ class AiApi {
     private final ResumeReader resumes;
     private final ObjectProvider<ParseTasks> tasks;
     private final RestClient client;
+    private final CandidateChat chat;
     private final TransactionTemplate transactions;
 
     AiApi(RecruitmentApi accounts, ApiSupport data, ResumeStorage files, ObjectProvider<ParseTasks> tasks,
-          PlatformTransactionManager manager, ResumeReader resumes) {
+          PlatformTransactionManager manager, ResumeReader resumes, CandidateChat chat) {
+        this.chat = chat;
         this.resumes = resumes;
         this.accounts = accounts;
         this.data = data;
@@ -175,12 +177,24 @@ class AiApi {
         return Map.of("name", file.name(), "data", file.bytes());
     }
 
+    @PostMapping(path = "/chat", consumes = "application/json")
+    ResponseEntity<CandidateChat.Answer> answer(@RequestBody CandidateChat.Question question, HttpServletRequest request) {
+        var result = chat.answer(question, () -> accounts.role(request, "CANDIDATE").id(), client);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
+    }
+
+    @PostMapping(path = "/chat/verify", consumes = "application/json")
+    ResponseEntity<Map<String, Boolean>> verify(@RequestBody CandidateChat.Verification input, HttpServletRequest request) {
+        chat.verify(accounts.role(request, "CANDIDATE").id(), input.citations());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("valid", true));
+    }
+
     @PostMapping(path = "/{mode}", consumes = "application/json")
     JsonNode analyze(@PathVariable String mode, @RequestBody Map<String, Object> input,
                      HttpServletRequest request) {
         long owner = accounts.role(request, "CANDIDATE").id();
         var payload = new LinkedHashMap<String, Object>();
-        payload.put("mode", ApiSupport.options(mode, Set.of("parse", "match", "chat", "interview"), "功能"));
+        payload.put("mode", ApiSupport.options(mode, Set.of("parse", "match", "interview"), "功能"));
         payload.put("question", ApiSupport.optional(input.get("question"), 1500, "问题"));
         switch (mode) {
             case "parse" -> {
@@ -221,17 +235,6 @@ class AiApi {
                 payload.put("job", application);
                 payload.put("turn", input.getOrDefault("turn", 0));
             }
-            case "chat" -> {
-                payload.put("applications", data.rows("""
-                        select j.title,c.name as company,a.status,a.updated_at from applications a
-                        join jobs j on j.id=a.job_id join companies c on c.id=j.company_id
-                        where a.candidate_id=? order by a.updated_at desc limit 20
-                        """, owner));
-                payload.put("jobs", data.rows("""
-                        select j.title,j.city,j.salary,c.name as company from jobs j join companies c on c.id=j.company_id
-                        where j.status='OPEN' and c.status='ACTIVE' order by j.id desc limit 40
-                        """));
-            }
         }
         return requestAnalysis(payload);
     }
@@ -258,7 +261,7 @@ class AiApi {
 
     @ExceptionHandler(ResponseStatusException.class)
     org.springframework.http.ResponseEntity<Map<String, String>> error(ResponseStatusException ex) {
-        return org.springframework.http.ResponseEntity.status(ex.getStatusCode())
+        return org.springframework.http.ResponseEntity.status(ex.getStatusCode()).cacheControl(CacheControl.noStore())
                 .body(Map.of("message", ex.getReason() == null ? "分析失败" : ex.getReason()));
     }
 }

@@ -25,7 +25,7 @@
     <strong>{{ title }}</strong>
     <button v-if="['job','company'].includes(page)" type="button" aria-label="分享" @click="shareUrl"><ico name="share" :size="18" /></button>
     <button v-else-if="page === 'resume' && user" type="button" class="c-link" @click="showPreview()">预览</button>
-    <button v-else-if="page === 'chat'" type="button" aria-label="求职助手" @click="openAi('chat')"><ico name="sparkles" :size="19" /></button>
+    <button v-else-if="page === 'chat' && user" type="button" aria-label="求职助手" @click="openAi('chat')"><ico name="sparkles" :size="19" /></button>
     <select v-else-if="page === 'applications'" v-model="appPeriod" aria-label="投递时间"><option value="30">最近一个月</option><option value="90">最近三个月</option><option value="">全部时间</option></select>
     <span v-else></span>
   </header>
@@ -238,6 +238,10 @@
       <aside class="c-panel c-inbox">
         <div class="c-row"><h1>消息</h1><button class="c-subtle-button" type="button" @click="markAll"><ico name="check" :size="15" /> 全部已读</button></div>
         <label class="c-small-search"><ico name="search" :size="16" /><input v-model="messageQuery" placeholder="搜索联系人、公司" aria-label="搜索联系人、公司"></label>
+        <button type="button" class="c-conversation c-row c-assistant-entry" @click="openAi('chat')">
+          <span class="c-notice-avatar"><ico name="sparkles" :size="20" /></span>
+          <span class="c-conversation-copy"><strong>求职助手</strong><small>查询投递进度和在招职位</small></span><ico name="right" :size="16" />
+        </button>
         <div class="c-tabs"><button v-for="[key, label] in [['all','全部'], ['unread','未读'], ['interview','面试邀请']]" :key="key" type="button" :class="{ active: messageTab === key }" @click="messageTab = key">{{ label }}{{ key === 'unread' && unread ? ' ' + unread : '' }}</button></div>
         <button v-if="messageTab !== 'interview'" type="button" class="c-conversation c-row" @click="showNotices"><span class="c-notice-avatar"><ico name="bell" :size="20" /></span><span class="c-conversation-copy"><strong>系统通知</strong><small>{{ workspace.notices[0]?.content || '查看求职动态' }}</small></span><span v-if="workspace.notices.some(item => !item.read)" class="c-dot"></span></button>
         <button v-for="item in visibleChats" :key="item.id" type="button" class="c-conversation c-row" :class="{ active: sameId(item.id, messageSelected) }" @click="selectChat(item.id)">
@@ -329,14 +333,20 @@
           <div class="c-row c-personal-heading"><h1>{{ title }}</h1><select v-if="page === 'applications'" v-model="appPeriod" aria-label="投递时间"><option value="30">最近一个月</option><option value="90">最近三个月</option><option value="">全部时间</option></select></div>
           <template v-if="page === 'applications'">
             <div class="c-tabs c-stage-tabs"><button type="button" :class="{ active: !appStage }" @click="appStage = ''">全部 {{ applications.length }}</button><button v-for="[stage, label] in Object.entries(stages)" :key="stage" type="button" :class="{ active: appStage === stage }" @click="appStage = stage">{{ label }}</button></div>
-            <article v-for="row in filteredApplications" :key="row.id" class="c-application">
+            <article v-for="row in filteredApplications" :id="'application-' + row.id" :key="row.id" class="c-application">
               <button type="button" class="c-application-toggle" :aria-expanded="expanded.includes(row.id)" @click="toggleExpand(row.id)">
                 <span class="c-application-company c-company-link"><logo :row="row" /> {{ row.company }}</span>
                 <span class="c-application-job"><span><strong>{{ row.title }}</strong><b class="c-salary">{{ row.salary }}</b></span><small>{{ row.city }}{{ row.district ? '·' + row.district : '' }} ｜ {{ row.experience }} ｜ {{ row.education }}</small></span>
                 <span class="c-application-date">{{ dateOnly(row.applied_at) }}</span><span class="c-stage" :class="'c-stage-' + row.status">{{ stages[row.status] || row.status }}</span><ico name="down" :size="16" />
               </button>
               <div v-if="expanded.includes(row.id)" class="c-application-content">
-                <ol class="c-timeline"><li v-for="event in (row.history || [])" :key="event.status + event.changed_at"><i></i><span><b>{{ stages[event.status] || event.status }}</b><small>{{ date(event.changed_at) }}</small></span></li></ol>
+                <ol class="c-timeline">
+                  <li v-for="event in (row.history || [])" :key="event.status + event.changed_at">
+                    <i></i><span><b>{{ stages[event.status] || event.status }}</b><small>{{ date(event.changed_at) }}</small>
+                      <span v-if="event.note?.trim()" class="c-timeline-note">{{ event.note.trim() }}</span>
+                    </span>
+                  </li>
+                </ol>
                 <div v-if="interviewFor(row.id)" class="c-interview-line c-row"><span><ico name="calendar" :size="17" /> {{ date(interviewFor(row.id).time) }}　{{ interviewFor(row.id).status === 'CANCELLED' ? '面试已取消' : interviewFor(row.id).place }}</span><button type="button" class="c-link" @click="openInterview(interviewFor(row.id))">查看面试详情 <ico name="right" :size="14" /></button></div>
                 <div class="c-row c-application-actions"><small>投递编号 {{ row.id }}<template v-if="row.resume_version"> · 简历版本 {{ row.resume_version }}</template></small><button type="button" class="c-link" @click="practice(row)"><ico name="sparkles" :size="16" /> 模拟面试</button></div>
               </div>
@@ -433,6 +443,6 @@
     </section>
   </div>
   <div v-if="notice" class="c-toast" :class="{ error }" role="status">{{ notice }}</div>
-  <ai-panel v-if="aiMode" :mode="aiMode" :job="aiJob" :resume="resume.content" :file-id="aiJob?.fileId" @close="aiMode = ''" @draft="acceptDraft" @saved="draftSaved"></ai-panel>
+  <ai-panel v-if="aiMode && user" :key="aiMode" :mode="aiMode" :job="aiJob" :resume="resume.content" :file-id="aiJob?.fileId" @close="aiMode = ''" @draft="acceptDraft" @saved="draftSaved" @citation="openAiCitation"></ai-panel>
   <article v-if="printing" class="c-print-resume"><h1>{{ workspace.profile.name || user.name }} · 简历</h1><div>{{ resume.content }}</div></article>
 </div>

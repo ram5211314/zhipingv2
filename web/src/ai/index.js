@@ -1,4 +1,4 @@
-import { computed, ref, onBeforeUnmount, onMounted } from 'vue'
+import { computed, nextTick, ref, onBeforeUnmount, onMounted } from 'vue'
 import { api } from '../api'
 import './assistant.css'
 
@@ -9,9 +9,14 @@ const taskMessages = {
   RUNNING: '正在读取并解析附件。关闭面板后，可从 AI 简历解析入口继续查看。',
 }
 
+const expiredChatNotice = '出处已更新或无法查看。请重新查询。'
+const chatReference = ({ kind, id, version }) => ({ kind, id, version })
+const sameChatReference = (first, second) =>
+  first.kind === second.kind && first.id === second.id && first.version === second.version
+
 export default {
   props: ['mode', 'job', 'resume', 'fileId'],
-  emits: ['close', 'draft', 'saved'],
+  emits: ['close', 'draft', 'saved', 'citation'],
   setup(props, { emit }) {
     const titles = { match: '匹配依据', chat: '求职助手', parse: '简历解析', interview: '模拟面试' }
     const busy = ref(false)
@@ -21,6 +26,14 @@ export default {
     const answer = ref('')
     const draft = ref(props.resume || '')
     const exchanges = ref([])
+    const chatExchanges = ref([])
+    const chatContext = ref(null)
+    const chatQuestion = ref(null)
+    const chatLog = ref(null)
+    const openingCitation = ref(false)
+    const verifications = new Map()
+    let chatGeneration = 0
+    let nextChatId = 0
     const dialog = ref()
     const attachmentId = ref(props.fileId || null)
     const task = ref(null)
@@ -111,6 +124,125 @@ export default {
       }
     }
 
+    function expireChat(item) {
+      if (chatContext.value && item.citations.some(citation => sameChatReference(citation, chatContext.value))) {
+        chatContext.value = null
+      }
+      item.status = 'expired'
+      item.text = ''
+      item.source = ''
+      item.citations = []
+    }
+
+    function clearChat() {
+      chatGeneration++
+      chatExchanges.value = []
+      chatContext.value = null
+      answer.value = ''
+      error.value = '登录状态或访问权限已变化，已清除问答。请重新登录后再查询。'
+    }
+
+    async function sendChat(question = answer.value, context = chatContext.value) {
+      if (busy.value || openingCitation.value || !question.trim()) return
+      const generation = chatGeneration
+      const payload = { question: question.trim() }
+      const submittedDraft = answer.value
+      if (context) payload.context = chatReference(context)
+      busy.value = true
+      error.value = ''
+      try {
+        const data = await api('/ai/chat', 'POST', payload)
+        if (closed || generation !== chatGeneration) return
+        chatExchanges.value.push({
+          id: ++nextChatId,
+          question: payload.question,
+          text: data.text,
+          source: data.source,
+          citations: Array.isArray(data.citations) ? data.citations : [],
+          status: 'ready',
+        })
+        if (chatExchanges.value.length > 8) chatExchanges.value.shift()
+        if (context && !chatExchanges.value.some(item => item.citations.some(c => sameChatReference(c, context)))) {
+          chatContext.value = null
+        }
+        if (answer.value === submittedDraft) answer.value = ''
+        await nextTick()
+        chatLog.value?.lastElementChild?.scrollIntoView({ block: 'start' })
+      } catch (err) {
+        if (closed || generation !== chatGeneration) return
+        if (err.status === 401 || err.status === 403) {
+          clearChat()
+        } else if (err.status === 409 && context) {
+          for (const item of chatExchanges.value) {
+            if (item.citations.some(citation => sameChatReference(citation, context))) expireChat(item)
+          }
+          error.value = expiredChatNotice
+        } else {
+          error.value = '暂时无法查询，请稍后重试。'
+        }
+      } finally {
+        busy.value = false
+      }
+    }
+
+    function sendExample(question) {
+      chatContext.value = null
+      return sendChat(question)
+    }
+
+    function selectChatContext(citation) {
+      chatContext.value = citation
+      chatQuestion.value?.focus()
+    }
+
+    function verifyChatItem(item) {
+      if (item.status === 'expired') return false
+      if (verifications.has(item.id)) return verifications.get(item.id)
+      const generation = chatGeneration
+      const verify = async () => {
+        try {
+          const data = await api('/ai/chat/verify', 'POST', { citations: item.citations.map(chatReference) })
+          if (closed || generation !== chatGeneration || item.status === 'expired') return false
+          if (data.valid !== true) throw new Error('未能核实出处')
+          item.status = 'ready'
+          return true
+        } catch (err) {
+          if (closed || generation !== chatGeneration || item.status === 'expired') return false
+          if (err.status === 401 || err.status === 403) clearChat()
+          else if (err.status === 409) expireChat(item)
+          else item.status = 'unverified'
+          return false
+        } finally {
+          verifications.delete(item.id)
+        }
+      }
+      const pending = verify()
+      verifications.set(item.id, pending)
+      return pending
+    }
+
+    function verifyChatOnFocus(event) {
+      if (document.hidden || (event.type === 'focusin' && dialog.value?.contains(event.relatedTarget))) return
+      for (const item of chatExchanges.value) {
+        if (item.citations.length) verifyChatItem(item)
+      }
+    }
+
+    async function openChatCitation(item, citation) {
+      if (openingCitation.value) return
+      const generation = chatGeneration
+      openingCitation.value = true
+      try {
+        if (await verifyChatItem(item) && !closed && generation === chatGeneration && item.status === 'ready') {
+          dialog.value.close()
+          emit('citation', chatReference(citation))
+          emit('close')
+        }
+      } finally {
+        openingCitation.value = false
+      }
+    }
+
     async function openParse() {
       busy.value = true
       error.value = ''
@@ -190,36 +322,82 @@ export default {
     }
     function requestClose() {
       if (changingDraft.value) return
-      if (props.mode === 'match') dialog.value.close()
+      if (props.mode === 'match' || props.mode === 'chat') dialog.value.close()
       emit('close')
     }
     onMounted(() => {
       dialog.value.showModal()
-      if (props.mode === 'parse') openParse()
-      else if (props.mode !== 'chat') send()
+      if (props.mode === 'chat') {
+        window.addEventListener('focus', verifyChatOnFocus)
+        document.addEventListener('visibilitychange', verifyChatOnFocus)
+      } else if (props.mode === 'parse') openParse()
+      else send()
     })
     onBeforeUnmount(() => {
       closed = true
       clearTimeout(pollTimer)
+      window.removeEventListener('focus', verifyChatOnFocus)
+      document.removeEventListener('visibilitychange', verifyChatOnFocus)
     })
     return { title: titles[props.mode], dialog, result, busy, changingDraft, draft, answer, error,
       send, exchanges, restart, finishDraft, expiryLabel, attachmentId, taskStatus, canConfirmDraft,
-      latestTaskUnavailable, openParse, refreshTask, useTextParse, requestClose }
+      latestTaskUnavailable, openParse, refreshTask, useTextParse, requestClose, expiredChatNotice,
+      chatExchanges, chatContext, chatQuestion, chatLog, openingCitation, sendChat, sendExample,
+      selectChatContext, verifyChatItem, verifyChatOnFocus, openChatCitation, sameChatReference }
   },
   template: `
-    <dialog class="zh-assist" :class="{'zh-assist-match': mode==='match'}" ref="dialog"
-      @cancel.prevent="requestClose" @keydown.esc.stop.prevent="requestClose" :aria-label="title">
+    <dialog class="zh-assist" :class="{'zh-assist-match': mode==='match', 'zh-assist-chat': mode==='chat'}" ref="dialog"
+      @cancel.prevent="requestClose" @keydown.esc.stop.prevent="requestClose"
+      @focusin="mode==='chat' && verifyChatOnFocus($event)" :aria-label="title">
       <header><strong>{{title}}</strong><button type="button" :aria-label="mode==='match' ? '关闭匹配依据' : '关闭助手'"
-        :autofocus="mode==='match'" :disabled="changingDraft" @click="requestClose">×</button></header>
-      <section :tabindex="mode==='match' ? 0 : null" :aria-label="mode==='match' ? '匹配结果' : null">
+        :autofocus="mode==='match' || mode==='chat'" :disabled="changingDraft" @click="requestClose">×</button></header>
+      <template v-if="mode==='chat'">
+        <section ref="chatLog" class="zh-chat-log" role="log" aria-label="求职问答" tabindex="0">
+          <p v-if="!chatExchanges.length" class="zh-chat-intro">可以问自己的投递进度和公开在招的职位。</p>
+          <article v-for="item in chatExchanges" :key="item.id" class="zh-chat-exchange">
+            <p class="zh-reply">{{item.question}}</p>
+            <p v-if="item.status==='expired'" class="zh-chat-notice zh-chat-expired" role="status">{{expiredChatNotice}}</p>
+            <div v-else-if="item.status==='unverified'" class="zh-chat-notice" role="status">
+              <p>暂时无法核对出处。请重试。</p>
+              <button type="button" @click="verifyChatItem(item)">重新核对</button>
+            </div>
+            <template v-else>
+              <p class="zh-chat-answer">{{item.text}}</p>
+              <small v-if="item.source" class="zh-chat-source">{{item.source}}</small>
+              <ol v-if="item.citations.length" class="zh-chat-citations" aria-label="回答出处" role="list">
+                <li v-for="(citation, i) in item.citations" :key="citation.kind + ':' + citation.id" class="zh-chat-citation">
+                  <button type="button" class="zh-chat-open-citation" :disabled="openingCitation" @click="openChatCitation(item, citation)">
+                    <span>[{{i + 1}}] {{citation.title}}</span>
+                    <small>{{citation.company}} · {{citation.kind === 'application' ? '查看投递记录' : '查看职位'}}</small>
+                  </button>
+                  <button type="button" class="zh-chat-follow" :aria-label="'追问 ' + citation.title" :disabled="busy || openingCitation"
+                    :aria-pressed="Boolean(chatContext && sameChatReference(chatContext, citation))" @click="selectChatContext(citation)">追问</button>
+                </li>
+              </ol>
+            </template>
+          </article>
+        </section>
+        <form class="zh-chat-compose" @submit.prevent="sendChat()">
+          <p v-if="busy || openingCitation" class="zh-chat-request" role="status">{{openingCitation ? '正在核对出处…' : '正在查询…'}}</p>
+          <p v-if="error" class="zh-failure" role="alert">{{error}}</p>
+          <div class="zh-examples">
+            <button type="button" :disabled="busy || openingCitation" @click="sendExample('我投的岗位到哪一步了？')">查看投递进度</button>
+            <button type="button" :disabled="busy || openingCitation" @click="sendExample('杭州有哪些前端岗位？')">杭州前端岗位</button>
+          </div>
+          <div v-if="chatContext" class="zh-chat-context">
+            <p role="status">正在追问 {{chatContext.title}} · {{chatContext.company}}</p>
+            <button type="button" :disabled="busy || openingCitation" @click="chatContext = null">清除选择</button>
+          </div>
+          <div class="zh-chat-input">
+            <textarea ref="chatQuestion" v-model="answer" rows="2" aria-label="输入求职问题" placeholder="输入求职问题" maxlength="1500" required></textarea>
+            <button class="zh-main" type="submit" :disabled="busy || openingCitation || !answer.trim()">发送</button>
+          </div>
+        </form>
+      </template>
+      <section v-else :tabindex="mode==='match' ? 0 : null" :aria-label="mode==='match' ? '匹配结果' : null">
         <div v-if="mode==='match'" role="status">
           <p v-if="busy">正在核对简历与职位要求…</p>
           <span v-else-if="result" class="zh-match-announcement">匹配依据已加载。</span>
-        </div>
-        <p v-if="mode==='chat' && !exchanges.length">我能查你的投递进度和在招岗位。你可以选一个问题开始。</p>
-        <div v-if="mode==='chat'" class="zh-examples">
-          <button @click="send('我投的岗位到哪一步了？')">查看投递进度</button>
-          <button @click="send('杭州有哪些前端岗位？')">杭州前端岗位</button>
         </div>
         <div v-for="(item,i) of exchanges" :key="i" class="zh-exchange">
           <b v-if="item.prompt">{{i+1}}. {{item.prompt}}</b>
@@ -282,7 +460,6 @@ export default {
         </template>
         <template v-else-if="result">
           <small>{{result.source}}</small>
-          <a v-if="result.progress" href="#/applications" @click="$emit('close')">查看投递记录 →</a>
           <p v-if="result.notice">{{result.notice}}</p>
           <h3 v-if="mode==='parse'">{{result.title}}</h3>
           <p v-if="result.requirements">{{result.requirements}}</p>
@@ -315,9 +492,9 @@ export default {
           <button v-if="!fileId && (latestTaskUnavailable || attachmentId)"
             type="button" :disabled="busy || changingDraft" @click="useTextParse">粘贴文字解析</button>
         </template>
-        <form v-if="mode==='chat'||result?.next" @submit.prevent="send(answer)">
-          <textarea v-model="answer" rows="3" :placeholder="mode==='chat'?'输入求职问题':'输入你的回答'" maxlength="1500" required></textarea>
-          <button class="zh-main" :disabled="busy||!answer.trim()">{{mode==='chat'?'发送':'提交回答'}}</button>
+        <form v-if="result?.next" @submit.prevent="send(answer)">
+          <textarea v-model="answer" rows="3" placeholder="输入你的回答" maxlength="1500" required></textarea>
+          <button class="zh-main" :disabled="busy||!answer.trim()">提交回答</button>
         </form>
       </section>
     </dialog>`,

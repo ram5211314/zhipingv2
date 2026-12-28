@@ -19,6 +19,8 @@ from typing import Literal
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
+import chat_tools
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 DRAFT_LIFETIME = timedelta(days=1)
 
@@ -161,7 +163,7 @@ def health():
 
 
 class Input(BaseModel):
-    mode: Literal["parse", "match", "chat", "interview"]
+    mode: Literal["parse", "match", "interview"]
     question: str = Field("", max_length=1500)
     resume: str = Field("", max_length=12000)
     file: dict[str, str] | None = None
@@ -170,8 +172,6 @@ class Input(BaseModel):
     owner_id: int | None = Field(None, gt=0)
     local_only: bool = False
     turn: int = Field(0, ge=0, le=3)
-    applications: list[dict] = Field(default_factory=list, max_length=20)
-    jobs: list[dict] = Field(default_factory=list, max_length=40)
 
 
 def document(file):
@@ -416,24 +416,33 @@ def match(data):
             "text": f"简历版本 {data.version} · 逐项核对技能原文。\n" + "\n".join(notes)}
 
 
-def answer(data):
-    question = data.question.strip()
-    if re.search("帮我投|帮我撤|帮我发|代投|修改|删除", question):
-        return {"text": "我可以查职位和进度。投递、撤回、发消息或修改简历需要你本人操作。"}
-    if re.search("原因|为什么|评价|面试官", question):
-        return {"text": "我只看得到公开的招聘阶段，无法推断企业的内部评价。可以在沟通页向招聘人询问。"}
-    if re.search("岗位|职位|招人|推荐|找工作|招聘", question) and not re.search("进度|我投|投递|投过|投的|已投|哪一步|面试|状态", question):
-        words = re.findall(r"[a-zA-Z]+|杭州|上海|北京|前端|后端|开发|产品|设计|运营|分析|市场", question)
-        items = [j for j in data.jobs if all(word.lower() in str(j).lower() for word in words)]
-        return {"text": "\n".join(f"{j['company']} · {j['title']} · {j['city']} · {j['salary']}" for j in items[:8])
-                or "没有匹配的公开岗位，可以换个关键词。"}
-    labels = {"SUBMITTED": "已投递", "VIEWED": "已查看", "INTERVIEW": "面试中",
-              "OFFER": "已录用", "REJECTED": "不合适"}
-    records = [r for r in data.applications if r["company"] in question or r["title"] in question]
-    lines = [f"{r['company']} · {r['title']} · {labels.get(r['status'], '待确认')}（{str(r['updated_at'])[:10]}）"
-             for r in (records or data.applications)]
-    return {"text": "你的投递进度\n" + "\n".join(lines) if lines else "当前账号尚无投递记录。可以问我有哪些在招岗位。",
-            "progress": bool(lines)}
+class ReadPlan(BaseModel, extra="forbid"):
+    question: str = Field(min_length=1, max_length=1500)
+    context: Literal["", "application", "job"] = ""
+
+
+class ReadFact(BaseModel, extra="forbid"):
+    title: str = Field(max_length=160)
+    company: str = Field(max_length=200)
+    quote: str = Field(max_length=1000)
+    updatedAt: str = Field(max_length=48)
+
+
+class ReadAnswer(BaseModel, extra="forbid"):
+    question: str = Field(min_length=1, max_length=1500)
+    tool: Literal["applications", "jobs", "feedback"]
+    facts: list[ReadFact] = Field(min_length=1, max_length=6)
+    remote: bool = False
+
+
+@app.post("/chat/plan", dependencies=[Depends(recruitment_only)])
+def chat_plan(data: ReadPlan):
+    return chat_tools.plan(data.question, data.context)
+
+
+@app.post("/chat/compose", dependencies=[Depends(recruitment_only)])
+def chat_compose(data: ReadAnswer):
+    return chat_tools.compose(data.question, data.tool, [item.model_dump() for item in data.facts], data.remote)
 
 
 def practice(data):
@@ -464,8 +473,6 @@ def optional_coaching(data, result):
     if now.weekday() < 5 and (9 <= now.hour < 12 or 14 <= now.hour < 18):
         result["notice"] = "当前时段只运行本地分析。"
         return
-    if data.mode == "chat":
-        return
     from openai import OpenAI
     client = OpenAI(api_key=os.environ["DEEPSEEK_API_KEY"], base_url="https://api.deepseek.com",
                     timeout=14, max_retries=0)
@@ -488,11 +495,9 @@ def analyze(data: Input):
         result = extract(document(data.file) if data.file else data.resume)
     elif data.mode == "match":
         result = match(data)
-    elif data.mode == "chat":
-        result = answer(data)
     else:
         result = practice(data)
-    result["source"] = "本地规则分析" if data.mode != "chat" else "本人可见记录 · 只读"
+    result["source"] = "本地规则分析"
     if not data.local_only and data.mode != "match":
         optional_coaching(data, result)
     if data.mode == "parse" and data.owner_id is not None and data.version is not None:

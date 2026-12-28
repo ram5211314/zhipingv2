@@ -329,7 +329,50 @@ async function check(base) {
   console.log("PASS private resume versions, scoped attachment metadata and immutable recruiter snapshots");
   assert.equal(await request("/applications/"+a3.id+"/file",{actor:Q,raw:true}),"附件简历演示");
   await get("/applications/"+a3.id+"/file",X,404);
-  await action("editJob",Q,{...input,id:created.id,title:"验收职位已编辑"});
+  const chat = status => post("/ai/chat",C,{
+    question:"验收职位有哪些岗位",owner_id:admin.id,tool:"delete",applications:[{status:"OFFER"}]
+  },status);
+  const plan = {tool:"jobs",query:"验收职位",status:"",remote:false};
+  const compose = {template:"公开在招职位\n{0}",remote:false};
+  analyze = body => {
+    if (!body.facts) {
+      assert.deepEqual(Object.keys(body).sort(),["context","question"]);
+      return plan;
+    }
+    assert.deepEqual(Object.keys(body.facts[0]).sort(),["company","quote","title","updatedAt"]);
+    assert.equal(body.facts.length,1);
+    return compose;
+  };
+  const grounded = await chat(200);
+  assert.deepEqual(grounded.citations.map(row=>row.id),[created.id]);
+  const cite = grounded.citations[0];
+  const verify = status => post("/ai/chat/verify",C,{citations:[cite]},status);
+  await verify(200);
+  const generated = "公开在招职位\n{record}（{fact}）于{time}更新。\n{0}";
+  analyze = body => body.facts ? {template:generated,remote:true} : {...plan,remote:true};
+  const simulated = await chat(200);
+  assert.ok(simulated.text.includes(cite.quote) && simulated.text.includes(cite.title));
+  assert.deepEqual(simulated.citations,grounded.citations);
+  analyze = body => body.facts ? {template:generated.replace("更新","录用"),remote:true} : {...plan,remote:true};
+  await chat(502);
+  for (const invalid of [{...plan,tool:"submit"},{...plan,owner_id:candidate.id},
+                         {...plan,query:"***"},{...plan,status:"OFFER"}]) {
+    analyze = () => invalid;
+    await chat(502);
+  }
+  for (const invalid of [{...compose,text:"伪造结论"},{...compose,remote:true},
+          ...["{1}","{0}\n{0}","未获录用\n{0}","你的投递进度\n{0}","{0} 伪造文本",""].map(template=>({...compose,template}))]) {
+    analyze = body => body.facts ? invalid : plan;
+    await chat(502);
+  }
+  analyze = async body => {
+    if (!body.facts) return plan;
+    await action("editJob",Q,{...input,id:created.id,title:"验收职位已编辑"});
+    return compose;
+  };
+  await chat(409);
+  await verify(409);
+  console.log("PASS read-only chat scope, invalid tool, bad evidence, stale citations and in-flight changes");
   await get("/jobs/"+created.id,undefined,404);
   await patch("/admin/jobs/"+created.id,A,{status:"OPEN",note:"通过复审"});
   await action("jobStatus",Q,{id:created.id,status:"CLOSED"});
