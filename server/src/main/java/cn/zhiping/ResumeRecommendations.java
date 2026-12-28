@@ -33,6 +33,9 @@ final class ResumeRecommendations {
     private static final Set<String> INPUT = Set.of("city", "district", "experience", "education", "category", "channel", "generate");
     private static final int SHORTLIST = 8;
     private static final int LIMIT = 3;
+    // Resume passages are more verbose than search terms. Keep weak neighbours out of private reports.
+    private static final double MIN_SIMILARITY = .48;
+    private static final double MAX_GAP = .02;
     private static final Pattern OMIT = Pattern.compile(
             "电话|联系|邮箱|住址|姓名|证件|身份证|微信|@|\\d{7,}|https?://|没有|从未|未使用|不熟悉|不会|仅了解");
     private static final Pattern EXPERIENCE = Pattern.compile("求职|意向|经历|经验|项目|技能|负责|开发|优化|实现|搭建|设计|管理");
@@ -148,12 +151,12 @@ final class ResumeRecommendations {
                 if (mentions.computeIfAbsent(label, key -> MatchEvidence.skill(key).matcher(content).find())) count++;
             }
             var hit = hits.get(((Number) job.get("id")).longValue());
-            double similarity = hit != null && hit.similarity() >= .40
+            double similarity = hit != null && hit.similarity() >= MIN_SIMILARITY
                     && JobVectors.key(JobVectors.text(job)).equals(hit.key()) ? hit.similarity() : 0;
             best = Math.max(best, similarity);
             if (count > 0 || similarity > 0) ranked.add(new Candidate(job, count, similarity));
         }
-        double threshold = Math.max(.40, best - .035);
+        double threshold = Math.max(MIN_SIMILARITY, best - MAX_GAP);
         return ranked.stream().filter(c -> c.mentions > 0 || c.similarity >= threshold)
                 .map(c -> c.similarity >= threshold ? c : new Candidate(c.job, c.mentions, 0))
                 .sorted(Comparator.comparingInt(Candidate::mentions).reversed()

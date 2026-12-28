@@ -21,6 +21,40 @@ ITEM_FIELDS = {"id", "title", "company", "salary", "city", "district", "requirem
 PUBLIC_FIELDS = ("id", "title", "company", "salary", "city", "district", "requirements")
 REQUIREMENTS = "需要 Vue、React 任选其一。另需 Java 且 SQL。"
 
+# Expected labels refer to the seven fixed jobs in semantic-smoke.py. A dash means abstain.
+PROFILES = (
+    ("J01", "使用 JavaScript 改造商品列表，负责前端埋点和首屏体验。"),
+    ("J02", "项目经历：用 SQL 和 Apache ECharts 制作销售趋势报表。"),
+    ("J03", "在食品仓库负责库存盘点，记录低温食品入库和出库信息。"),
+    ("J04", "工作经历：负责机械装配和巡检，处理车间生产线的异常噪声。"),
+    ("J05", "技能：场地对接、活动方案。负责策划并跟进新品发布会。"),
+    ("J06", "工作经历：负责供应商合规审核与合同管理。"),
+    ("J07", "项目经历：参与园艺和灌溉工作，为小区绿植浇水、修剪。"),
+    ("J01", "在电商团队负责首屏加载提速，压缩静态资源，缩短打开网页时的等待。"),
+    ("J02", "为销售团队搭建数据看板，用柱状图展示不同地区的营收。"),
+    ("J03", "负责冻品存放和进货管理，每天记录冷库温度与保质期。"),
+    ("J04", "排查车间机器故障，维护设备并恢复生产。"),
+    ("J05", "负责品牌发布会现场落地，与场馆和嘉宾确认时间表。"),
+    ("J06", "负责审核采购协议，逐条核实交货周期、付款约定和违约责任。"),
+    ("J07", "负责公园绿化，修剪树木，给草坪浇水并观察植物长势。"),
+    ("-", "我是虚构账户，没有使用过 JavaScript。"),
+    ("-", "曾负责合唱团排练，组织声部分组训练。"),
+    ("-", "开展合唱指挥并协助排练。"),
+    ("-", "负责声乐课程，组织合唱团排练。"),
+    ("-", "负责儿童课程授课与口语培训。"),
+    ("-", "擅长钢琴演奏和乐理教学。"),
+    ("-", "喜爱户外运动。"),
+    ("-", "从事餐饮服务和烘焙，制作各类面包。"),
+    ("J01", "页面性能优化工程师，负责首屏加载提速，减少网页渲染等待。"),
+    ("J03", "负责货品清点及低温库房日常维护。"),
+    ("J06", "协助客户签订采购条款，明确支付时间与交货义务。"),
+    ("J07", "定期给园区里的树木剪枝，维护草坪。"),
+    ("J01", "让网页打开更快，压缩图片减少首屏等待。"),
+    ("J05", "策划展会，邀请嘉宾并安排现场流程。"),
+    ("J04", "对生产线机械做定期保养。"),
+    ("J02", "制作销售可视化仪表盘，追踪收入。"),
+)
+
 
 def nonempty(value):
     return isinstance(value, str) and bool(value.strip())
@@ -347,6 +381,35 @@ def exercise(docker):
             verify(other, proof(recovered), other_resume)
             assert snapshot((owner, other), affected_jobs) == before, "AI outage changed business records"
             print("PASS AI outage, independent verification and recovery", flush=True)
+
+        # Keep these separate from the mutable jobs used in the version and outage scenarios.
+        evaluation = filters | {"district": "对照区"}
+        examples = runpy.run_path(str(tests / "semantic-smoke.py"))["JOBS"]
+        published = {add(evaluation | fields): label for label, fields in examples.items()}
+        if docker:
+            def all_indexed():
+                query = {"bool": {"filter": [{"ids": {"values": [str(i) for i in published]}},
+                                              {"exists": {"field": "embedding"}}]}}
+                result = search["es"](search["ALIAS"] + "/_search", "POST", {"_source": False, "query": query})
+                return {int(hit["_id"]) for hit in result["hits"]["hits"]} == set(published)
+
+            wait_for("all recommendation benchmark vectors", all_indexed, timeout=90)
+
+        first_hits = abstained = extras = 0
+        for number, (expected, text) in enumerate(PROFILES, start=1):
+            other_resume = save(other, text, other_resume["version"])
+            via, ranked = recommend(other, other_resume, evaluation)
+            labels = [published[job_id] for job_id in ranked]
+            if expected == "-":
+                assert not labels, (number, "unrelated profile", labels)
+                abstained += 1
+            else:
+                assert via == semantic_source, (number, via)
+                assert labels[:1] == [expected], (number, expected, labels)
+                first_hits += 1
+                extras += len(labels) - 1
+        print(f"PASS resume fixtures via {semantic_source}: top1={first_hits}, abstain={abstained}, extra={extras}",
+              flush=True)
 
 
 def main():

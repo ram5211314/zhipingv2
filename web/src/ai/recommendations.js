@@ -241,7 +241,7 @@ export default {
                 <strong>{{ job.title }}</strong>
                 <span>{{ job.company }} · {{ job.city }}{{ job.district ? ' · ' + job.district : '' }}</span>
                 <b>{{ job.salary }}</b>
-                <small v-if="job.rows.some(row => row.state === '有原文依据')" class="c-recommend-match">{{ job.rows.filter(row => row.state === '有原文依据').length }} 项有原文依据</small>
+                <small v-if="job.rows.some(row => row.state === '有原文依据')" class="c-recommend-match">{{ job.rows.filter(row => row.state === '有原文依据').length }} 项有依据</small>
                 <small v-else class="c-recommend-related">仅语义相关</small>
               </button>
             </div>
