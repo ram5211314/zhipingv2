@@ -3,7 +3,7 @@ die() { echo "$*" >&2; exit 1; }
 
 select_layout() {
   export COMPOSE_FILE=compose.yaml
-  case "$1" in
+  case "${1#https-}" in
     core) ;;
     search) COMPOSE_FILE+=:compose.search.yaml ;;
     tasks) COMPOSE_FILE+=:compose.tasks.yaml ;;
@@ -11,6 +11,11 @@ select_layout() {
     full) COMPOSE_FILE+=:compose.search.yaml:compose.tasks.yaml:compose.discovery.yaml ;;
     *) die "未知的备份模式。" ;;
   esac
+  if [[ "$1" == https-* || -d .private ]]; then
+    [[ -s .private/accounts ]] || die "该备份需要 HTTPS，请先运行 bash deploy/https.sh 配置新环境。"
+    COMPOSE_FILE+=:compose.https.yaml
+    export ZP_HTTPS_GID=$(stat -c %g .private/accounts)
+  fi
 }
 
 mysql_app() {

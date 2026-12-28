@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ "${1:-}" == --https ]]; then
+  [[ -d .private ]] || { echo '请先执行 bash deploy/https.sh 配置证书和账号。' >&2; exit 1; }
+  shift
+fi
 case "${1:-}" in
   --search) export COMPOSE_FILE=compose.yaml:compose.search.yaml ;;
   --tasks) export COMPOSE_FILE=compose.yaml:compose.tasks.yaml ;;
   --full) export COMPOSE_FILE=compose.yaml:compose.search.yaml:compose.tasks.yaml:compose.discovery.yaml ;;
   "") ;;
-  *) echo '使用 bash deploy/start.sh，可选 --search、--tasks 或 --full' >&2; exit 1 ;;
+  *) echo '使用 bash deploy/start.sh [--https] [--search|--tasks|--full]' >&2; exit 1 ;;
 esac
 docker compose version
 docker info >/dev/null
@@ -24,6 +28,20 @@ if [[ ! -e .env ]]; then
     root_password=$(random_hex)
     printf 'DB_PASSWORD=%s\nDB_ROOT_PASSWORD=%s\nWEB_PORT=8090\n' "$password" "$root_password" > .env
   )
+fi
+saved=$(sed -n 's/^COMPOSE_FILE=//p' .env)
+export COMPOSE_FILE=${COMPOSE_FILE:-${saved:-compose.yaml}}
+if [[ -d .private || "$COMPOSE_FILE" == *compose.https.yaml* || "$saved" == *compose.https.yaml* ]]; then
+  for file in .private/{fullchain.pem,privkey.pem,accounts}; do
+    [[ -s "$file" && -f "$file" && ! -L "$file" ]] || { echo 'HTTPS 文件缺失或是链接。' >&2; exit 1; }
+  done
+  [[ "$COMPOSE_FILE" == *compose.https.yaml* ]] || COMPOSE_FILE+=:compose.https.yaml
+  export ZP_HTTPS_GID=$(stat -c %g .private/accounts)
+  if [[ -n "$saved" && "$saved" != "$COMPOSE_FILE" ]]; then
+    echo '部署模式与 .env 中的 COMPOSE_FILE 不同，请先核对原部署配置。' >&2; exit 1
+  fi
+  if [[ -z "$saved" ]]; then printf '\nCOMPOSE_FILE=%s\n' "$COMPOSE_FILE" >> .env; fi
+  if ! grep -q '^ZP_HTTPS_GID=' .env; then printf 'ZP_HTTPS_GID=%s\n' "$ZP_HTTPS_GID" >> .env; fi
 fi
 for name in REDIS_PASSWORD MONGO_ROOT_PASSWORD MONGO_APP_PASSWORD ANALYTICS_TOKEN STATS_PASSWORD AI_TOKEN S3_APP_PASSWORD NOTICE_PASSWORD NOTIFICATION_TOKEN NACOS_IDENTITY; do
   if ! grep -q "^${name}=" .env; then
@@ -78,6 +96,10 @@ if [[ "${COMPOSE_FILE:-}" == *compose.tasks.yaml* ]]; then
     docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
       --create --if-not-exists --topic "$topic" --partitions 1 --replication-factor 1
   done
+fi
+if [[ "$COMPOSE_FILE" == *compose.https.yaml* ]]; then
+  # Never route new credentials through the previous plaintext gateway during migration.
+  docker compose stop gateway
 fi
 docker compose up --no-build --pull never -d --wait --wait-timeout 240 server
 # Only grant access to the columns used in aggregate queries, once the schema exists.

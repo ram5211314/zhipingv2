@@ -44,6 +44,7 @@ on:
       - tests/attachments-smoke.py
       - tests/tasks-smoke.py
       - tests/recovery-smoke.py
+      - tests/https-smoke.py
 permissions:
   contents: read
 jobs:
@@ -112,7 +113,7 @@ jobs:
         run: docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
       - name: Save deployment images and installation scripts
         run: bash deploy/export.sh
-      - name: Restore SQL and attachments into isolated volumes from the offline release
+      - name: Restore isolated volumes, migrate to HTTPS and rotate credentials
         run: python3 tests/recovery-smoke.py
       - name: Collect diagnostics
         if: failure()

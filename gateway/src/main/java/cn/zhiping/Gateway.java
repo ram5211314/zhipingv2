@@ -10,6 +10,7 @@ import org.springframework.cloud.gateway.route.builder.RouteLocatorBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.server.WebFilter;
 import reactor.core.publisher.Mono;
 
 @SpringBootApplication
@@ -22,6 +23,20 @@ public class Gateway {
                 "spring.cloud.gateway.httpclient.connect-timeout", "2000",
                 "spring.cloud.gateway.httpclient.response-timeout", "30s"));
         app.run(args);
+    }
+
+    @Bean
+    WebFilter responseHeaders() {
+        return (exchange, chain) -> {
+            var headers = exchange.getResponse().getHeaders();
+            headers.set("X-Content-Type-Options", "nosniff");
+            headers.set("Referrer-Policy", "same-origin");
+            headers.set("X-Frame-Options", "SAMEORIGIN");
+            if (exchange.getRequest().getSslInfo() != null) {
+                headers.set("Strict-Transport-Security", "max-age=86400");
+            }
+            return chain.filter(exchange);
+        };
     }
 
     @Bean

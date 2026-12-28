@@ -2,6 +2,8 @@
 .env.*
 !.env.example
 .local/
+.private/
+.private-init-*/
 ai/model/
 *.pyc
 reference/

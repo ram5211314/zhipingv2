@@ -1,0 +1,24 @@
+services:
+  gateway:
+    environment:
+      SERVER_SSL_ENABLED: "true"
+      SERVER_SSL_CERTIFICATE: file:/run/zhiping/fullchain.pem
+      SERVER_SSL_CERTIFICATE_PRIVATE_KEY: file:/run/zhiping/privkey.pem
+      SERVER_SSL_ENABLED_PROTOCOLS: TLSv1.3,TLSv1.2
+    group_add: ["${ZP_HTTPS_GID:?Run deploy/https.sh and deploy/start.sh}"]
+    volumes:
+      - ./.private/fullchain.pem:/run/zhiping/fullchain.pem:ro
+      - ./.private/privkey.pem:/run/zhiping/privkey.pem:ro
+    healthcheck:
+      # The in-container loopback address need not match the operator's certificate.
+      test: ["CMD-SHELL", "curl -kfSs https://127.0.0.1:8090/ >/dev/null && curl -kfSs -H 'X-Zhiping-Request: web' https://127.0.0.1:8090/api/jobs >/dev/null"]
+
+  server:
+    environment:
+      ZHIPING_ACCESS: https
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
+      SERVER_SERVLET_SESSION_COOKIE_HTTP_ONLY: "true"
+      SERVER_SERVLET_SESSION_COOKIE_NAME: __Host-ZHIPING_SESSION
+    group_add: ["${ZP_HTTPS_GID:?Run deploy/https.sh and deploy/start.sh}"]
+    volumes:
+      - ./.private/accounts:/run/zhiping/accounts:ro

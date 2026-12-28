@@ -387,7 +387,7 @@
         <label>账号<input v-model.trim="login.username" autocomplete="username" required placeholder="输入账号"></label>
         <label>密码<input v-model="login.password" type="password" autocomplete="current-password" required placeholder="输入密码"></label>
         <button class="c-btn c-primary" type="submit" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
-        <div class="c-demo-form"><small>本地演示账号</small><div><button v-for="[username, label] in demoAccounts" :key="username" type="button" class="c-btn c-soft" @click="fill(username)">{{ label }}</button></div></div>
+        <div v-if="workspace.demoLogin" class="c-demo-form"><small>本地演示账号</small><div><button v-for="[username, label] in demoAccounts" :key="username" type="button" class="c-btn c-soft" @click="fill(username)">{{ label }}</button></div></div>
       </form>
 
       <div v-else-if="dialog === 'city'"><h2>选择城市</h2><div class="c-choice-grid"><button v-for="value in cities" :key="value" type="button" class="c-btn" :class="value === city ? 'c-primary' : 'c-neutral'" @click="changeCity(value)">{{ value }}</button></div></div>
@@ -439,7 +439,7 @@
 
       <div v-else-if="dialog === 'interview'"><h2>面试详情</h2><p><strong>{{ currentApplication.title }}</strong> · {{ currentApplication.company }}</p><p>{{ currentApplication.status === 'CANCELLED' ? '面试已取消' : date(currentApplication.time) }}</p><p>{{ currentApplication.place }}</p><p v-if="currentApplication.note">{{ currentApplication.note }}</p><button v-if="applications.find(row => sameId(row.id, currentApplication.application_id))" type="button" class="c-btn c-outline" @click="closeDialog(); practice(applications.find(row => sameId(row.id, currentApplication.application_id)))"><ico name="sparkles" :size="17" /> 模拟面试</button></div>
 
-      <div v-else-if="dialog === 'logout'"><h2>退出登录</h2><p>确认退出当前演示账号？</p><div class="c-dialog-actions"><button type="button" class="c-btn c-neutral" @click="closeDialog">取消</button><button type="button" class="c-btn c-primary" @click="logout">退出登录</button></div></div>
+      <div v-else-if="dialog === 'logout'"><h2>退出登录</h2><p>确认退出当前账号？</p><div class="c-dialog-actions"><button type="button" class="c-btn c-neutral" @click="closeDialog">取消</button><button type="button" class="c-btn c-primary" @click="logout">退出登录</button></div></div>
 
       <div v-else-if="dialog === 'help'"><h2>帮助与反馈</h2><template v-if="workspace.platform.contact"><h3>平台联系方式</h3><p>{{ workspace.platform.contact }}</p></template><template v-if="workspace.platform.announcement"><h3>平台公告</h3><p>{{ workspace.platform.announcement }}</p></template></div>
     </section>

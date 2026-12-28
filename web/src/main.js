@@ -674,7 +674,7 @@ createApp({
     }
 
     function fill(username) {
-      login.value = { username, password: 'demo-zhire' }
+      if (workspace.value.demoLogin) login.value = { username, password: workspace.value.demoLogin }
     }
 
     async function submitLogin() {

@@ -3,7 +3,6 @@ package cn.zhiping;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -11,11 +10,11 @@ import org.springframework.transaction.annotation.Transactional;
 @org.springframework.core.annotation.Order(0)
 class DemoData implements ApplicationRunner {
     private final JdbcTemplate db;
-    private final BCryptPasswordEncoder encoder;
+    private final AccessMode access;
 
-    DemoData(JdbcTemplate db, BCryptPasswordEncoder encoder) {
+    DemoData(JdbcTemplate db, AccessMode access) {
         this.db = db;
-        this.encoder = encoder;
+        this.access = access;
     }
 
     @Override
@@ -56,7 +55,7 @@ class DemoData implements ApplicationRunner {
 
     private void account(String handle, String name, String role, Long company) {
         db.update("insert into accounts (username, password_hash, display_name, role, company_id) values (?, ?, ?, ?, ?)",
-                handle, encoder.encode("demo-zhire"), name, role, company);
+                handle, access.seedHash(), name, role, company);
     }
 
     private void job(long company, String title, String salary, String city, String experience,

@@ -69,6 +69,7 @@ class WorkspaceApi {
         result.put("fairs", events.value());
         result.put("fairSource", events.source());
         if (account == null) {
+            if (recruitment.demoLoginEnabled()) result.put("demoLogin", AccessMode.DEMO_PASSWORD);
             return result;
         }
         result.put("identitySource", request.getAttribute("identitySource"));

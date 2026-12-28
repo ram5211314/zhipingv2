@@ -7,6 +7,7 @@ mkdir -p backups
 
 # Detect the running stack even when start.sh --full ran in a different shell.
 layout=$(docker compose exec -T server sh -ec '
+  if [ "$ZHIPING_ACCESS" = https ]; then printf "https-"; fi
   if [ -n "$ZHIPING_NACOS_URL" ]; then echo full
   elif [ -n "$ZHIPING_SEARCH_URL" ] && [ "$ZHIPING_S3_ENABLED" = true ]; then echo search-tasks
   elif [ "$ZHIPING_S3_ENABLED" = true ]; then echo tasks

@@ -107,6 +107,7 @@ def exercise(folder):
                            lambda: SEARCH["search"](guest, marker) == ("elasticsearch", [job]))
         print(f"PASS Kafka replay and Elasticsearch rebuild ready={ready:.1f}s "
               f"verified={time.monotonic()-start:.1f}s", flush=True)
+        runpy.run_path(str(ROOT / "tests/https-smoke.py"))["exercise"](folder, int(PORT))
     finally:
         os.environ.pop("COMPOSE_PROJECT_NAME", None)
         os.environ.pop("WEB_PORT", None)

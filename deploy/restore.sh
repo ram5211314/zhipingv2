@@ -41,5 +41,7 @@ SQL
 [[ "$invalid" == 0 ]] || die "简历文件长度或投递附件归属不正确。"
 transfer restore "$dir"
 ZHIPING_IMAGES_READY=1 bash deploy/start.sh
-printf '恢复完成，项目 %s，访问 http://127.0.0.1:%s ，请重新登录。\n' "$2" "$3"
+address=http://127.0.0.1
+if [[ "$COMPOSE_FILE" == *compose.https.yaml* ]]; then address=https://证书对应主机; fi
+printf '恢复完成，项目 %s，访问 %s:%s ，请重新登录。\n' "$2" "$address" "$3"
 printf '维护此实例请在独立终端执行 export COMPOSE_PROJECT_NAME=%s WEB_PORT=%s COMPOSE_FILE=%s\n' "$2" "$3" "$COMPOSE_FILE"

@@ -41,11 +41,14 @@ class RecruitmentApi {
     private final JobIndexSync jobIndexSync;
     private final DirectoryClient directory;
     private final String dummyHash;
+    private final AccessMode access;
     private final java.util.Optional<LoginLimit> limit;
 
     RecruitmentApi(JdbcTemplate db, BCryptPasswordEncoder encoder, ApiSupport store, ApplicationAvailability availability,
                    java.util.Optional<LoginLimit> limit, JobSearch jobSearch, JobIndexSync jobIndexSync,
-                   DirectoryClient directory, JobCatalog catalog, ResumeReader resumes, ApplicationService applications) {
+                   DirectoryClient directory, JobCatalog catalog, ResumeReader resumes, ApplicationService applications,
+                   AccessMode access) {
+        this.access = access;
         this.applications = applications;
         this.availability = availability;
         this.resumes = resumes;
@@ -58,6 +61,10 @@ class RecruitmentApi {
         this.jobSearch = jobSearch;
         this.jobIndexSync = jobIndexSync;
         this.dummyHash = encoder.encode("no-account");
+    }
+
+    boolean demoLoginEnabled() {
+        return !access.controlled();
     }
 
     @GetMapping("/session")
@@ -81,7 +88,7 @@ class RecruitmentApi {
                 row.getString("status"), row.getLong("session_version")), username);
         var login = rows.isEmpty() ? null : rows.getFirst();
         if (!encoder.matches(password, login == null ? dummyHash : login.hash())
-                || login == null || !"ACTIVE".equals(login.status())) {
+                || login == null || !access.allowed(username) || !"ACTIVE".equals(login.status())) {
             throw fail(HttpStatus.UNAUTHORIZED, "账号或密码不正确，或账号已停用");
         }
         if ("RECRUITER".equals(login.user().role())) requireActiveCompany(login.user().companyId());
@@ -398,8 +405,8 @@ class RecruitmentApi {
         return user;
     }
 
-    private static String scope(User user) {
-        return user.role() + "/" + user.companyId();
+    private String scope(User user) {
+        return (access.controlled() ? "https/" : "") + user.role() + "/" + user.companyId();
     }
 
     private boolean companyActive(Long id) {

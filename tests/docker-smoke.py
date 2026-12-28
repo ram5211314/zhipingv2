@@ -46,6 +46,7 @@ def api(session, path, payload=None, method=None):
 
 
 guest = client()
+assert api(guest, "/workspace")["demoLogin"] == "demo-zhire"
 page = guest.open(base + "/", timeout=10).read().decode()
 asset = re.search(r'src="(/assets/[^"]+\.js)"', page).group(1)
 assert len(guest.open(base + asset, timeout=10).read()) > 1000

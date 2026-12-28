@@ -5,7 +5,6 @@ import java.util.List;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.annotation.Order;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,11 +12,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Order(10)
 class WorkspaceDemo implements ApplicationRunner {
     private final ApiSupport store;
-    private final BCryptPasswordEncoder encoder;
+    private final AccessMode access;
 
-    WorkspaceDemo(ApiSupport store, BCryptPasswordEncoder encoder) {
+    WorkspaceDemo(ApiSupport store, AccessMode access) {
         this.store = store;
-        this.encoder = encoder;
+        this.access = access;
     }
 
     @Override
@@ -226,7 +225,7 @@ class WorkspaceDemo implements ApplicationRunner {
         if (existing != null) return existing;
         long id = store.insert("""
                 insert into accounts (username,display_name,password_hash,role) values (?,?,?,'CANDIDATE')
-                """, username, name, encoder.encode("demo-zhire"));
+                """, username, name, access.seedHash());
         String resume = content.strip();
         store.db.update("insert into resumes (candidate_id,content) values (?,?)", id, resume);
         store.db.update("insert into resume_versions (candidate_id,version,content) values (?,1,?)", id, resume);
