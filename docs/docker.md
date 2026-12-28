@@ -65,7 +65,7 @@ curl -fsS http://127.0.0.1:8090/ | head
 
 `bash deploy/start.sh --tasks` 启用 SeaweedFS 和 Kafka。需要同时启用职位搜索时使用 `bash deploy/start.sh --full`。两项服务均不映射宿主机端口，容器内存上限分别为 512 MiB 和 768 MiB。Kafka 使用单节点 KRaft。
 
-MySQL 存储附件元数据、正式简历和解析任务。旧 BLOB 仍可读取，新附件存入 `zhipingv2_attachments-data`。备份脚本只导出 MySQL。启用对象存储后，应在停止业务写入时同时备份附件卷、SQL 和凭据配置。
+MySQL 存储附件元数据、正式简历和解析任务。旧 BLOB 仍可读取，新附件存入 `zhipingv2_attachments-data`。请用本版部署脚本和配套 server 镜像一起备份数据库与附件。
 
 指定运维命令的 `COMPOSE_FILE` 为 `compose.yaml:compose.tasks.yaml`。保留原十容器模式时使用 `compose.yaml:compose.search.yaml:compose.tasks.yaml`。Kafka 停机期间，已确认接收的任务仍在 MySQL 排队。恢复后补发，消费者按任务状态跳过重复消息。
 
@@ -132,7 +132,7 @@ ssh -N -L 127.0.0.1:18090:127.0.0.1:8090 用户名@服务器地址
 - gateway 提供四端静态资源与 API 路由，仅映射 127.0.0.1:8090。
 - server 通过内部网络访问 MySQL 8.4 和 ai。数据库保存在命名卷 zhipingv2_db-data。
 - ai 使用本地规则解析、匹配、问答和模拟面试。无需外部密钥。
-- redis 存储登录会话和限流计数。mongo 保存 24 小时内的解析草稿，只有 ai 可以访问。analytics 用只读列权限计算平台概览，服务不可用时由 server 计算。备份脚本只备份 MySQL 正式数据，不包含临时会话和解析草稿。
+- redis 存储登录会话和限流计数。mongo 保存 24 小时内的解析草稿，只有 ai 可以访问。analytics 用只读列权限计算平台概览，服务不可用时由 server 计算。备份不包含 Redis 登录会话和 MongoDB 临时草稿。MySQL 中的异步任务及尚未过期的解析结果会随业务库备份。
 - 七个容器均有健康检查及日志轮转。首次启动可能需要几分钟。
 
 ```bash
@@ -142,18 +142,28 @@ docker stats --no-stream
 bash deploy/backup.sh
 ```
 
-备份脚本在 backups 下生成带时间戳的压缩 SQL 文件，包含账号数据、附件记录和旧版数据库附件。启用对象存储时，SQL 不含新附件的文件内容，请另外备份附件卷，并加密保存在另一台机器。更新前先备份并保留 .env，再用新版文件覆盖程序文件，按原模式启动。重启现有容器可用 docker compose restart。停止并保留数据可用 docker compose down，切勿附加 -v。已有镜像再次启动可运行 docker compose up -d --no-build --pull never --wait。
+### 创建和保管备份
 
-以下为默认七服务模式的恢复步骤。请在独立的空白测试服务器上准备同版本部署包和 .env，先导入镜像，只启动 db。将下方文件名改成实际备份名，确认目标是空库再导入。完整模式还需恢复同一时间点的附件卷，并将最后一条命令换成 `bash deploy/start.sh --full`。
+在部署目录执行上面的备份命令，保持 db、server 和已启用的 objects 运行。脚本从运行中的主服务识别模式，成功后输出一个 `backups/zhiping-*` 目录。目录内含部署模式、压缩的 MySQL 业务库、附件引用清单和 SHA-256 校验值。有外部附件时另含 `objects.zip`，只收录数据库已引用的文件。旧版内嵌附件保存在 SQL 中。原来单独导出的 SQL 不能直接交给新脚本恢复。
+
+应用为每次上传生成新对象名，提交后不覆盖原件。脚本在 InnoDB 一致性导出前后比对引用清单，发现变动会中止，请在低峰重试。备份期间不要手动修改存储桶、清理对象或变更表结构。附件通过同版本 server 镜像中的独立命令逐个读取，不开放新端口。请使用 Linux 本地 Docker 和当前用户可读写的部署目录。未完成的临时目录不能用于恢复。
+
+备份含账号密码哈希、简历及面试记录，默认未加密。请将整个目录加密后异机保存，另行保管校验清单和原环境的 .env。校验值能发现文件损坏，无法证明备份来源。只恢复可信备份。离线镜像包不含数据、凭据或备份。
+
+### 恢复到新环境
+
+在独立目录解压同版本 Linux 离线包，准备足够的磁盘空间并复制完整的备份目录。新目录没有 .env 时会生成新的内部凭据。使用未占用的端口和全新的项目名。以下示例假设复制过来的备份目录名为 snapshot。
 
 ```bash
-docker load -i images.tar.gz
-docker compose up -d --wait db
-set -o pipefail
-gzip -dc backups/备份文件.sql.gz | docker compose exec -T db sh -ec 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u zhiping zhiping'
-bash deploy/start.sh
+bash deploy/restore.sh snapshot zprestore-drill01 18090
 ```
+
+脚本先检查文件、校验值和目标资源。它仅接受以 `zprestore-` 开头的新项目，拒绝复用原来的卷。先启动空数据库和所需的对象存储，再导入 SQL、核对投递归属和附件清单、回写对象并逐个下载比对。通过后才按备份模式启动全部服务。搜索索引从业务库重建，待处理任务通过新 Kafka 继续执行。恢复失败时保留新项目便于排查，请先检查原因，再用新的项目名重试。不要对原项目执行带 `-v` 的停止命令。
+
+访问 `http://127.0.0.1:18090` 重新登录，核对备份时的简历、申请进度和原件，再用另一家企业验证无法下载。用已审核职位检查检索恢复。后续管理该副本时，在独立终端执行脚本最后打印的 export 命令，再使用 `docker compose ps` 或 `docker compose down`。保留该目录的 .env 和项目名。切换真实入口和处理备份时间点之后的增量数据需要另行安排。
+
+更新前先备份并保留 .env，再用新版文件覆盖程序文件，按原模式启动。停止并保留数据可使用 `docker compose down`。已有镜像再次启动可运行 `docker compose up -d --no-build --pull never --wait`。
 
 ## 自行构建离线包
 
-在 Linux x86_64 上使用源码包运行 `bash deploy/start.sh`，验证页面后执行 `bash deploy/export.sh`。完整模式请先执行上方三条命令，再在同一终端运行 `bash deploy/export.sh`。release 目录包含镜像、启动和备份脚本及 Compose 配置。导出镜像不会带走数据卷和 .env。GitHub Actions 通过重建及故障测试后提供完整包。
+在 Linux x86_64 上使用源码包运行 `bash deploy/start.sh`，验证页面后执行 `bash deploy/export.sh`。完整模式请先执行上方三条命令，再在同一终端运行 `bash deploy/export.sh`。release 目录包含镜像、启动、备份和恢复脚本及 Compose 配置。导出镜像不会带走数据卷和 .env。GitHub Actions 通过重建及故障测试后提供完整包。

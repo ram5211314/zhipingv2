@@ -13,7 +13,7 @@ docker info >/dev/null
 umask 077
 random_hex() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
 if [[ ! -e .env ]]; then
-  if docker volume inspect zhipingv2_db-data >/dev/null 2>&1; then
+  if docker volume inspect "${COMPOSE_PROJECT_NAME:-zhipingv2}_db-data" >/dev/null 2>&1; then
     echo "检测到已有数据库卷。请先恢复原来的 .env 文件。" >&2
     exit 1
   fi
@@ -48,7 +48,9 @@ if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then
   done
 fi
 docker compose config -q
-if [[ -f images.tar.gz ]]; then
+if [[ "${ZHIPING_IMAGES_READY:-}" == 1 ]]; then
+  : # restore.sh has already checked and imported this bundle.
+elif [[ -f images.tar.gz ]]; then
   sha256sum -c images.tar.gz.sha256
   docker load -i images.tar.gz
 else
@@ -56,6 +58,10 @@ else
   if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then targets+=(notifications users companies jobs resumes applications fairs); fi
   docker compose -f compose.yaml -f compose.build.yaml --parallel 1 build "${targets[@]}"
   docker compose pull db redis mongo
+fi
+if [[ "${ZHIPING_PREPARE_ONLY:-}" == 1 ]]; then
+  if [[ "$COMPOSE_FILE" == *compose.tasks.yaml* ]]; then docker compose pull --policy missing objects; fi
+  exit 0
 fi
 if [[ "${COMPOSE_FILE:-}" == *compose.discovery.yaml* ]]; then
   docker compose pull --policy missing nacos

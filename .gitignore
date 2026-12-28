@@ -15,6 +15,7 @@ __pycache__/
 runtime/
 release/
 backups/
+.local-restore-*.lock
 *.mv.db
 *.trace.db
 *.pem

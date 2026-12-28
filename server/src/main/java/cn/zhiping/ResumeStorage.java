@@ -55,7 +55,11 @@ class ResumeStorage {
                 || secretKey.isBlank() || bucket.isBlank())) {
             throw new IllegalStateException("请配置简历对象存储的端点、区域、凭据和存储桶");
         }
-        s3 = enabled ? S3Client.builder().endpointOverride(URI.create(endpoint))
+        s3 = enabled ? client(endpoint, region, accessKey, secretKey) : null;
+    }
+
+    static S3Client client(String endpoint, String region, String accessKey, String secretKey) {
+        return S3Client.builder().endpointOverride(URI.create(endpoint))
                 .region(Region.of(region))
                 .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey)))
                 .httpClientBuilder(UrlConnectionHttpClient.builder().connectionTimeout(Duration.ofSeconds(2))
@@ -64,7 +68,7 @@ class ResumeStorage {
                 .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
                 .overrideConfiguration(config -> config.apiCallAttemptTimeout(Duration.ofSeconds(5))
                         .apiCallTimeout(Duration.ofSeconds(12)))
-                .build() : null;
+                .build();
     }
 
     @PreDestroy
