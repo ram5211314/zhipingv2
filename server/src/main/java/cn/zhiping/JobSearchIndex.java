@@ -1,5 +1,6 @@
 package cn.zhiping;
 
+import cn.zhiping.jobs.core.JobQuery;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -9,11 +10,14 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -25,6 +29,11 @@ class JobSearchIndex {
     private static final Duration WRITE_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration REBUILD_TIMEOUT = Duration.ofSeconds(20);
     private static final String INDEXABLE = cn.zhiping.jobs.core.JobQuery.PUBLIC_JOBS;
+    private static final List<String> FILTERS = List.of("city", "district", "experience", "education",
+            "channel", "category", "company_id");
+    private final JobVectors vectors;
+    private long afterVectorId;
+    private long retryVectorsAt;
 
     private final String url;
     private final ApiSupport store;
@@ -33,8 +42,9 @@ class JobSearchIndex {
             .connectTimeout(Duration.ofMillis(750)).build();
     private volatile boolean ready;
 
-    JobSearchIndex(ApiSupport store, ObjectMapper json, @Value("${ZHIPING_SEARCH_URL:}") String url) {
+    JobSearchIndex(ApiSupport store, ObjectMapper json, JobVectors vectors, @Value("${ZHIPING_SEARCH_URL:}") String url) {
         this.store = store;
+        this.vectors = vectors;
         this.json = json;
         this.url = url.strip().replaceAll("/+$", "");
     }
@@ -65,6 +75,13 @@ class JobSearchIndex {
                 checked(send("PUT", INDEX, encode(definition), REBUILD_TIMEOUT));
             }
         }
+        // Add fields in place so an existing v1 volume can keep serving its public alias.
+        var properties = new HashMap<String, Object>();
+        properties.put("embedding", Map.of("type", "dense_vector", "dims", JobVectors.DIMENSIONS,
+                "index", true, "index_options", Map.of("type", "hnsw"), "similarity", "cosine"));
+        properties.put("embeddingKey", Map.of("type", "keyword", "index", false, "doc_values", false));
+        FILTERS.forEach(name -> properties.put("filter_" + name, Map.of("type", "keyword")));
+        checked(send("PUT", ALIAS + "/_mapping", encode(Map.of("properties", properties)), REBUILD_TIMEOUT));
         String generation = UUID.randomUUID().toString();
         long after = 0;
         while (true) {
@@ -148,10 +165,106 @@ class JobSearchIndex {
         }
     }
 
+    Map<Long, JobVectors.Hit> semantic(float[] target, JobQuery filters) {
+        var terms = new ArrayList<Object>();
+        Object[] values = {filters.city(), filters.district(), filters.experience(), filters.education(),
+                filters.channel(), filters.category(), filters.companyId() == null || filters.companyId() == 0
+                        ? null : filters.companyId()};
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] != null && !values[i].toString().isEmpty()) {
+                terms.add(Map.of("term", Map.of("filter_" + FILTERS.get(i), values[i].toString())));
+            }
+        }
+        var knn = Map.of("field", "embedding", "query_vector", target, "k", 40, "num_candidates", 120,
+                "filter", Map.of("bool", Map.of("filter", terms)));
+        var hits = vectorSearch(Map.of("knn", knn, "size", 40, "_source", List.of("embeddingKey")));
+        var result = new HashMap<Long, JobVectors.Hit>();
+        for (var hit : hits) {
+            double similarity = 2 * hit.path("_score").asDouble() - 1;
+            result.put(Long.parseLong(hit.path("_id").asText()),
+                    new JobVectors.Hit(hit.path("_source").path("embeddingKey").asText(), similarity));
+        }
+        return result;
+    }
+
+    private JsonNode vectorSearch(Object request) {
+        var response = checked(send("POST", ALIAS + "/_search?allow_partial_search_results=false",
+                encode(request), SEARCH_TIMEOUT));
+        var hits = response.path("hits").path("hits");
+        if (response.path("timed_out").asBoolean() || !hits.isArray()) {
+            throw new IllegalStateException("Incomplete vector search");
+        }
+        return hits;
+    }
+
+    // Missing vectors remain discoverable after crashes. Never hold a business transaction during inference.
+    @Scheduled(fixedDelay = 2000)
+    void completeVectors() {
+        if (!ready || System.currentTimeMillis() < retryVectorsAt) return;
+        try {
+            fillBatch();
+        } catch (RuntimeException error) {
+            retryVectorsAt = System.currentTimeMillis() + 10000;
+            LoggerFactory.getLogger(JobSearchIndex.class).warn("向量补齐失败，稍后重试（{}）",
+                    error.getClass().getSimpleName());
+        }
+    }
+
+    private void fillBatch() {
+        var missing = Map.of("must_not", Map.of("exists", Map.of("field", "embedding")),
+                "filter", Map.of("range", Map.of("id", Map.of("gt", afterVectorId))));
+        var hits = vectorSearch(Map.of("query", Map.of("bool", missing), "size", JobVectors.BATCH,
+                "sort", List.of(Map.of("id", "asc")), "seq_no_primary_term", true, "_source", List.of("embeddingKey")));
+        if (hits.isEmpty()) {
+            afterVectorId = 0;
+            return;
+        }
+        var actions = new ArrayList<String>();
+        var texts = new ArrayList<String>();
+        var ids = new ArrayList<Long>();
+        hits.forEach(hit -> ids.add(Long.parseLong(hit.path("_id").asText())));
+        var placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        var current = new HashMap<Long, String>();
+        for (var row : store.rows(INDEXABLE + " and j.id in (" + placeholders + ")", ids.toArray())) {
+            current.put(id(row), JobVectors.text(row));
+        }
+        long last = 0;
+        for (var hit : hits) {
+            last = Long.parseLong(hit.path("_id").asText());
+            var text = current.get(last);
+            if (text == null || !JobVectors.key(text).equals(hit.path("_source").path("embeddingKey").asText())) continue;
+            // Optimistic concurrency prevents a delayed result from changing a newer or deleted job.
+            actions.add(encode(Map.of("update", Map.of("_id", Long.toString(last),
+                    "if_seq_no", hit.get("_seq_no").asLong(), "if_primary_term", hit.get("_primary_term").asLong()))));
+            texts.add(text);
+        }
+        if (!texts.isEmpty()) {
+            var data = vectors.encode(texts, false);
+            var bulk = new StringBuilder();
+            for (int i = 0; i < actions.size(); i++) {
+                bulk.append(actions.get(i)).append('\n');
+                bulk.append(encode(Map.of("doc", Map.of("embedding", data[i])))).append('\n');
+            }
+            var result = checked(send("POST", ALIAS + "/_bulk?refresh=true&require_alias=true", bulk.toString(),
+                    WRITE_TIMEOUT, "application/x-ndjson"));
+            for (var item : result.path("items")) {
+                int status = item.path("update").path("status").asInt();
+                if (status / 100 != 2 && status != 409 && status != 404) {
+                    throw new IllegalStateException("Vector update failed");
+                }
+            }
+        }
+        afterVectorId = hits.size() == JobVectors.BATCH ? last : 0;
+    }
+
     private Map<String, Object> document(Map<String, Object> row, String generation) {
         var document = new HashMap<String, Object>(JobSearchTerms.document(row));
         document.put("id", id(row));
         document.put("generation", generation);
+        document.put("embeddingKey", JobVectors.key(JobVectors.text(row)));
+        for (String name : FILTERS) {
+            if (row.get(name) != null) document.put("filter_" + name, row.get(name).toString());
+        }
         return document;
     }
 

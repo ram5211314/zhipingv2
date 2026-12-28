@@ -104,9 +104,15 @@
             <section class="c-search-area c-search-compact">
               <div class="c-search-row">
                 <form class="c-search" @submit.prevent="search()">
-                  <ico name="search" :size="24" /><input v-model="filters.q" maxlength="160" aria-label="搜索职位、公司或关键词" placeholder="搜索职位、公司或关键词"><button type="submit" class="c-primary">搜索</button>
+                  <ico name="search" :size="24" /><input ref="jobSearchInput" v-model="filters.q" maxlength="160" aria-label="搜索职位、公司或关键词" placeholder="搜索职位、公司或关键词">
+                  <button v-if="filters.q" type="button" class="c-search-clear" aria-label="清空搜索" title="清空搜索" @click="clearSearch(); jobSearchInput.focus()"><ico name="close" :size="17" /></button>
+                  <button type="submit" class="c-primary">搜索</button>
                 </form>
                 <button class="c-btn c-outline c-map-button" type="button" @click="openMap"><ico name="map" :size="23" /> 地图找工作</button>
+              </div>
+              <div v-if="filters.q.trim()" class="c-search-modes" role="group" aria-label="职位搜索方式">
+                <button type="button" :aria-pressed="searchMode === 'hybrid'" @click="selectSearchMode('hybrid')"><ico name="sparkles" :size="15" /> 智能搜索</button>
+                <button type="button" :aria-pressed="searchMode === 'keyword'" @click="selectSearchMode('keyword')">关键词</button>
               </div>
             </section>
           </div>
@@ -142,6 +148,7 @@
     <div v-if="page === 'job' || page === 'jobs'" class="c-detail-layout" :class="{ 'c-split-layout': page === 'jobs' }">
       <aside v-if="page === 'jobs'" ref="splitList" class="c-split-list" aria-label="职位列表">
         <div class="c-list-count c-row"><span role="status"><template v-if="jobListStatus === 'ready'"><strong>{{ filteredJobs.length }}</strong> 个职位</template><template v-else>职位列表</template></span><select v-model="jobSort" aria-label="职位排序"><option value="recommend">推荐排序</option><option value="latest">最新发布</option><option value="salary">薪资从高到低</option></select></div>
+        <div v-if="filters.q.trim()" role="status"><p v-if="searchFeedback" class="c-search-feedback">{{ searchFeedback }}</p></div>
         <div v-if="jobListStatus === 'loading'" class="c-panel c-empty c-job-list-state" role="status"><span class="c-job-list-spinner" aria-hidden="true"></span><p>正在查找职位…</p></div>
         <div v-else-if="jobListStatus === 'error'" class="c-panel c-empty c-job-list-state"><ico name="search" :size="31" /><p role="alert">职位加载失败，请稍后重试。</p><button type="button" class="c-btn c-outline" @click="retryJobList">重试</button></div>
         <div v-else-if="!filteredJobs.length" class="c-panel c-empty c-job-list-state"><ico name="search" :size="31" /><p>暂无符合条件的职位</p><button type="button" class="c-link" @click="clearFilters">清空筛选</button></div>
@@ -149,7 +156,7 @@
           <button type="button" @click="selectSplit(row)">
             <span class="c-row"><strong>{{ row.title }}</strong><b class="c-salary">{{ row.salary }}</b></span>
             <span class="c-meta">{{ row.city }}{{ row.district ? ' · ' + row.district : '' }} ｜ {{ row.experience }} ｜ {{ row.education }}</span>
-            <span class="c-company-link"><logo :row="row" /> {{ row.company }}</span>
+            <span class="c-company-link"><logo :row="row" /> {{ row.company }} <span v-if="semanticIds.has(Number(row.id))" class="c-semantic-badge">语义补充</span></span>
           </button>
         </article>
       </aside>

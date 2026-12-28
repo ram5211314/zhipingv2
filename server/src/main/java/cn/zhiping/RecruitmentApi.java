@@ -113,6 +113,7 @@ class RecruitmentApi {
 
     @GetMapping("/jobs/search")
     JobSearch.Result searchJobs(@RequestParam(defaultValue = "") String q,
+                               @RequestParam(defaultValue = "keyword") String mode,
                                @RequestParam(defaultValue = "") String city,
                                @RequestParam(defaultValue = "") String experience,
                                @RequestParam(defaultValue = "") String education,
@@ -122,6 +123,7 @@ class RecruitmentApi {
                                @RequestParam(name = "company_id", required = false) Long companyId,
                                HttpServletResponse response) {
         var result = jobSearch.search(optional(q, 160, "搜索词"),
+                options(mode, Set.of("keyword", "hybrid"), "检索方式"),
                 new JobQuery(null, city, experience, education, district, category, channel, companyId, null));
         response.setHeader("X-Job-Source", result.catalogSource());
         return result;

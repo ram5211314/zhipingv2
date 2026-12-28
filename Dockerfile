@@ -134,6 +134,8 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY ai/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && python -c "import docx, fastapi, openai, pymongo, pypdf, uvicorn"
+COPY ai/prepare_model.py ai/bge.py ai/model-notice.md ./
+RUN python prepare_model.py
 COPY ai/service.py ai/skill-aliases.json ./
 USER 10001:10001
 EXPOSE 8091

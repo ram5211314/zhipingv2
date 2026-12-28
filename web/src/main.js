@@ -56,6 +56,7 @@ const resumeSections = [
 const initialWorkspace = () => ({ companies: [], fairs: [], favorites: [], follows: [], history: [], files: [], messages: [], interviews: [], notices: [], reports: [], profile: {}, platform: {} })
 const privatePages = new Set(['messages', 'chat', 'resume', 'applications', 'interviews', 'favorites', 'history', 'profile', 'reports'])
 const blankFilters = () => ({ q: '', city: '', experience: '', education: '', district: '', category: '', channel: '', salaryMin: '', industry: '', size: '' })
+const jobSearchFilterKeys = ['city', 'district', 'experience', 'education', 'category', 'channel']
 const sameId = (first, second) => Number(first) === Number(second)
 const date = value => value ? String(value).replace('T', ' ').slice(0, 16) : ''
 const dateOnly = value => date(value).slice(5, 10).replace('-', '月') + (value ? '日' : '')
@@ -75,8 +76,12 @@ createApp({
     const jobs = ref([])
     const catalogStatus = ref('loading')
     const submittedQuery = ref('')
+    const searchMode = ref('hybrid')
     const searchJobs = ref([])
     const searchStatus = ref('idle')
+    const semanticSource = ref('')
+    const semanticIds = ref(new Set())
+    const jobSearchInput = ref(null)
     const splitList = ref(null)
     const directJob = ref(null)
     const applications = ref([])
@@ -138,6 +143,7 @@ createApp({
     let routeRun = 0
     let workspaceRun = 0
     let searchRun = 0
+    let lastSearchRequest = ''
     let catalogRequest
     let splitScrollTop = 0
     let toastTimer
@@ -189,19 +195,32 @@ createApp({
       company: company.value?.address,
     })[page.value] || '' : '')
     const salaryFloor = row => Number(String(row.salary || '').match(/\d+(\.\d+)?/)?.[0] || 0)
+    const searchRequest = computed(() => {
+      if (!submittedQuery.value) return ''
+      const params = new URLSearchParams({ q: submittedQuery.value, mode: searchMode.value })
+      for (const key of jobSearchFilterKeys) if (filters[key]) params.set(key, filters[key])
+      return params.toString()
+    })
     const jobListStatus = computed(() => submittedQuery.value ? searchStatus.value : catalogStatus.value)
     const filteredJobs = computed(() => {
       if (jobListStatus.value !== 'ready') return []
       const source = submittedQuery.value ? searchJobs.value : jobs.value
-      const directFilters = ['city', 'district', 'experience', 'education', 'category', 'channel', 'industry']
       const sizes = new Map(companies.value.map(item => [Number(item.id), item.size]))
       const rows = source.filter(j =>
-        directFilters.every(key => !filters[key] || filters[key] === j[key]) &&
+        jobSearchFilterKeys.every(key => !filters[key] || filters[key] === j[key]) &&
+        (!filters.industry || filters.industry === j.industry) &&
         (!filters.salaryMin || salaryFloor(j) >= parseInt(filters.salaryMin, 10)) &&
         (!filters.size || sizes.get(Number(j.company_id)) === filters.size))
       if (jobSort.value === 'latest') rows.sort((a, b) => String(b.created_at || b.updated_at).localeCompare(String(a.created_at || a.updated_at)) || b.id - a.id)
       if (jobSort.value === 'salary') rows.sort((a, b) => salaryFloor(b) - salaryFloor(a))
       return rows
+    })
+    const searchFeedback = computed(() => {
+      if (!submittedQuery.value || searchStatus.value !== 'ready' || searchMode.value !== 'hybrid') return ''
+      if (semanticSource.value === 'unavailable') return '语义搜索暂不可用，已显示关键词结果。'
+      if (semanticSource.value === 'disabled') return '本次已按关键词匹配。'
+      if (filteredJobs.value.some(row => semanticIds.value.has(Number(row.id)))) return '标记「语义补充」的职位与你描述的需求相关。'
+      return ''
     })
     const intents = computed(() => [...new Set(['前端开发', '全栈开发', ...(Array.isArray(workspace.value.profile.intents) ? workspace.value.profile.intents : [])])])
     const splitJob = computed(() => filteredJobs.value.find(row => sameId(row.id, selectedId.value)) || filteredJobs.value[0])
@@ -338,14 +357,18 @@ createApp({
     }
 
     async function loadSearchJobs() {
-      const term = submittedQuery.value
+      const request = searchRequest.value
+      if (!request) return
       const token = ++searchRun
+      lastSearchRequest = request
       searchStatus.value = 'loading'
       try {
-        const result = await api('/jobs/search?' + new URLSearchParams({ q: term }))
+        const result = await api('/jobs/search?' + request)
         if (token !== searchRun) return
         if (!Array.isArray(result?.items)) throw new Error('无法读取搜索结果')
         searchJobs.value = result.items
+        semanticSource.value = result.semanticSource || ''
+        semanticIds.value = new Set(Array.isArray(result.semanticIds) ? result.semanticIds : [])
         searchStatus.value = 'ready'
       } catch {
         if (token === searchRun) searchStatus.value = 'error'
@@ -477,6 +500,14 @@ createApp({
       if (filters.district && !filterJobRows.value.some(job => (!next || job.city === next) && job.district === filters.district)) filters.district = ''
     })
 
+    watch(() => filters.q.trim(), term => {
+      if (!term && submittedQuery.value) clearSearch()
+    })
+
+    watch(() => page.value === 'jobs' ? searchRequest.value : '', request => {
+      if (request && request !== lastSearchRequest) loadSearchJobs()
+    })
+
     watch(() => activeChat.value?.messages.length, () => {
       nextTick(() => { if (conversationEl.value) conversationEl.value.scrollTop = conversationEl.value.scrollHeight })
     })
@@ -504,6 +535,18 @@ createApp({
       go('jobs')
     }
 
+    function selectSearchMode(mode) {
+      if (!filters.q.trim() || searchMode.value === mode) return
+      searchMode.value = mode
+      search()
+    }
+
+    function clearSearch() {
+      filters.q = ''
+      intentActive.value = ''
+      submitQuery()
+    }
+
     function submitQuery() {
       const term = filters.q.trim()
       if (submittedQuery.value !== term) {
@@ -518,7 +561,11 @@ createApp({
         loadSearchJobs()
       } else {
         searchRun++
+        lastSearchRequest = ''
+        searchMode.value = 'hybrid'
         searchJobs.value = []
+        semanticSource.value = ''
+        semanticIds.value = new Set()
         searchStatus.value = 'idle'
       }
     }
@@ -940,6 +987,7 @@ createApp({
 
     return {
       route, page, title, user, initialized, staff, workspace, applications, jobs, currentJob, cities, city, filters, filterOptions, feed, banner, mapDistrict, mapDistricts, mapJobs, mapAddress, intents, intentActive, intentEdit, jobSort,
+      searchMode, searchFeedback, semanticIds, jobSearchInput, selectSearchMode, clearSearch,
       recommendations, filteredJobs, splitJob, splitList, jobListStatus, retryJobList, companies, company, companyJobs, visibleCompanies, companyQuery, industry, companySize, companyCount, companyRegion, companyTab, companyPageTab,
       visibleChats, activeChat, chatJob, messageQuery, messageTab, messageSelected, messageText, unread, upcoming, appStage, appPeriod, expanded,
       resume, resumeTab, resumeParts, completion, resumeEdit, aiDraft, uploadInput, conversationEl, dialog, aiMode, aiJob, currentApplication, editingSection,

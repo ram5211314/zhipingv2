@@ -21,6 +21,7 @@ on:
       - fairs/**
       - tests/fairs-smoke.py
       - tests/matching-smoke.py
+      - tests/semantic-smoke.py
       - tests/matching_service.py
       - tests/matching_eval.py
       - applications/**
@@ -83,6 +84,10 @@ jobs:
           docker compose exec -T ai python - < tests/matching_service.py
           docker compose exec -T ai python - < tests/matching_eval.py
           python3 tests/matching-smoke.py
+      - name: Compare keyword and semantic search, filtering and recovery
+        run: python3 tests/semantic-smoke.py
+      - name: Measure service memory after semantic search
+        run: docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
       - name: Collect diagnostics
         if: failure()
         run: |

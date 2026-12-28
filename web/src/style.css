@@ -605,6 +605,14 @@ body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans
 .c-job-search-head .c-search > button { width: 95px; }
 .c-job-search-head .c-map-button { min-width: 145px; font-size: 15px; }
 .c-job-search-head .c-search-row { gap: 10px; }
+.candidate-app .c-job-search-head .c-search-clear { width: 34px; display: grid; place-items: center; color: #596b83; }
+.candidate-app .c-search-clear:hover { color: var(--blue); background: #e9f0fc; }
+.c-search-clear:focus-visible { outline-offset: -3px !important; }
+.c-search-modes { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-top: 7px; padding: 3px; border-radius: 8px; background: #eff4fc; color: #425572; }
+.candidate-app .c-search-modes button { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 10px; border-radius: 5px; font-size: 13px; white-space: nowrap; }
+.candidate-app .c-search-modes button[aria-pressed="true"] { background: #fff; color: var(--blue); box-shadow: 0 1px 4px #1b3a6f24; font-weight: 650; }
+.c-search-feedback { margin: 0; padding: 8px 11px; background: #eff4fc; color: #334d70; font-size: 13px; line-height: 1.55; }
+.c-semantic-badge { flex-shrink: 0; padding: 2px 6px; border-radius: 4px; background: #dce8ff; color: #16439b; white-space: nowrap; font-size: 11px; }
 .c-intents { min-width: 0; align-items: center; overflow-x: auto; scrollbar-width: thin; gap: 12px; min-height: 38px; border: 0; }
 .c-intents > strong { white-space: nowrap; }
 .candidate-app .c-intents button { padding: 7px 5px; }
@@ -640,5 +648,6 @@ body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans
   .c-job-search-head .c-search-area { width: 100%; margin: 0; padding: 2px 0 3px; }
   .c-job-search-head .c-search { height: 36px; }
   .c-job-search-head .c-search > button { width: 63px; }
+  .candidate-app .c-search-modes button { min-height: 36px; }
   .c-intents { display: none; }
 }

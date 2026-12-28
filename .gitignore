@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 .local/
+ai/model/
 *.pyc
 reference/
 notes/

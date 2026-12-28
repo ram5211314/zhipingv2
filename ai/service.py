@@ -13,6 +13,7 @@ from secrets import compare_digest
 from time import time_ns
 from uuid import uuid4
 from zipfile import ZipFile
+from threading import Lock
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -28,6 +29,49 @@ def recruitment_only(x_zhiping_service: str = Header(), x_zhiping_service_token:
     token = os.getenv("ZHIPING_SERVICE_TOKEN")
     if token and not compare_digest((x_zhiping_service_token or "").encode(), token.encode()):
         raise HTTPException(403)
+
+
+class EmbeddingRequest(BaseModel):
+    texts: list[str] = Field(min_length=1, max_length=16)
+    query: bool = False
+
+
+embedding_lock = Lock()
+
+
+@lru_cache(maxsize=1)
+def encoder():
+    from bge import Encoder, MODEL_ID, MODEL_REVISION
+    directory = Path(__file__).with_name("model")
+    if location := os.getenv("ZHIPING_BGE_DIR"):
+        directory = Path(location)
+    elif not directory.exists():
+        directory = (Path.home() / ".cache/huggingface/hub" / ("models--" + MODEL_ID.replace("/", "--"))
+                     / "snapshots" / MODEL_REVISION)
+    return Encoder(directory)
+
+
+@lru_cache(maxsize=256)
+def public_job_vector(text: str):
+    return encoder().encode(text)
+
+
+@app.post("/embeddings", dependencies=[Depends(recruitment_only)])
+def embeddings(data: EmbeddingRequest):
+    if ((data.query and len(data.texts) != 1)
+            or any(not text.strip() or len(text) > (160 if data.query else 700) for text in data.texts)):
+        raise HTTPException(422, "检索文本长度或数量不符合要求")
+    if not embedding_lock.acquire(timeout=1.5):
+        raise HTTPException(503, "向量服务繁忙")
+    try:
+        from bge import MODEL_ID, MODEL_REVISION
+        vectors = ([encoder().encode(data.texts[0], query=True)] if data.query
+                   else [public_job_vector(text) for text in data.texts])
+        return {"model": MODEL_ID + "@" + MODEL_REVISION, "vectors": vectors}
+    except (ImportError, OSError, ValueError, RuntimeError):
+        raise HTTPException(503, "离线向量模型不可用") from None
+    finally:
+        embedding_lock.release()
 
 
 @lru_cache(maxsize=1)
