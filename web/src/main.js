@@ -443,7 +443,14 @@ createApp({
       } finally { initialized.value = true }
     }
 
+    const sessionChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('zhiping-session') : null
     onMounted(() => {
+      if (sessionChannel) sessionChannel.onmessage = () => {
+        if (aiMode.value === 'chat') {
+          aiMode.value = ''
+          window.location.reload()
+        }
+      }
       window.addEventListener('hashchange', routeChanged)
       window.addEventListener('keydown', onKey)
       boot()
@@ -456,6 +463,7 @@ createApp({
     })
 
     onBeforeUnmount(() => {
+      sessionChannel?.close()
       window.removeEventListener('hashchange', routeChanged)
       window.removeEventListener('keydown', onKey)
       clearTimeout(toastTimer)
@@ -652,6 +660,7 @@ createApp({
     async function submitLogin() {
       const nextAction = await run(async () => {
         user.value = (await api('/session', 'POST', login.value)).user
+        sessionChannel?.postMessage('changed')
         const next = pending.value
         closeDialog()
         login.value = { username: '', password: '' }
@@ -671,6 +680,7 @@ createApp({
     function logout() {
       run(async () => {
         await api('/session', 'DELETE')
+        sessionChannel?.postMessage('changed')
         user.value = null
         workspace.value = initialWorkspace()
         applications.value = []

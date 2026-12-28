@@ -15,7 +15,7 @@ const sameChatReference = (first, second) =>
   first.kind === second.kind && first.id === second.id && first.version === second.version
 
 export default {
-  props: ['mode', 'job', 'resume', 'fileId'],
+  props: ['mode', 'job', 'resume', 'fileId', 'accountId'],
   emits: ['close', 'draft', 'saved', 'citation'],
   setup(props, { emit }) {
     const titles = { match: '匹配依据', chat: '求职助手', parse: '简历解析', interview: '模拟面试' }
@@ -32,6 +32,7 @@ export default {
     const chatLog = ref(null)
     const openingCitation = ref(false)
     const verifications = new Map()
+    let checkingSession
     let chatGeneration = 0
     let nextChatId = 0
     const dialog = ref()
@@ -142,6 +143,25 @@ export default {
       error.value = '登录状态或访问权限已变化，已清除问答。请重新登录后再查询。'
     }
 
+    // A different tab can replace the session cookie even for a conversation without citations.
+    function sessionMatches() {
+      if (checkingSession) return checkingSession
+      checkingSession = api('/session').then(({ user }) => {
+        if (closed) return false
+        if (user?.role === 'CANDIDATE' && user.id === props.accountId) return true
+        clearChat()
+        window.location.reload()
+        return false
+      }).catch(err => {
+        if (closed) return false
+        clearChat()
+        if (err.status === 401 || err.status === 403) window.location.reload()
+        else error.value = '暂时无法确认账号，已清除本次问答。请稍后重试。'
+        return false
+      }).finally(() => { checkingSession = null })
+      return checkingSession
+    }
+
     async function sendChat(question = answer.value, context = chatContext.value) {
       if (busy.value || openingCitation.value || !question.trim()) return
       const generation = chatGeneration
@@ -151,7 +171,9 @@ export default {
       busy.value = true
       error.value = ''
       try {
+        if (!await sessionMatches() || generation !== chatGeneration) return
         const data = await api('/ai/chat', 'POST', payload)
+        if (!await sessionMatches()) return
         if (closed || generation !== chatGeneration) return
         chatExchanges.value.push({
           id: ++nextChatId,
@@ -221,8 +243,9 @@ export default {
       return pending
     }
 
-    function verifyChatOnFocus(event) {
+    async function verifyChatOnFocus(event) {
       if (document.hidden || (event.type === 'focusin' && dialog.value?.contains(event.relatedTarget))) return
+      if (!await sessionMatches()) return
       for (const item of chatExchanges.value) {
         if (item.citations.length) verifyChatItem(item)
       }
@@ -233,7 +256,7 @@ export default {
       const generation = chatGeneration
       openingCitation.value = true
       try {
-        if (await verifyChatItem(item) && !closed && generation === chatGeneration && item.status === 'ready') {
+        if (await sessionMatches() && await verifyChatItem(item) && !closed && generation === chatGeneration && item.status === 'ready') {
           dialog.value.close()
           emit('citation', chatReference(citation))
           emit('close')
@@ -329,6 +352,7 @@ export default {
       dialog.value.showModal()
       if (props.mode === 'chat') {
         window.addEventListener('focus', verifyChatOnFocus)
+        window.addEventListener('pageshow', verifyChatOnFocus)
         document.addEventListener('visibilitychange', verifyChatOnFocus)
       } else if (props.mode === 'parse') openParse()
       else send()
@@ -337,6 +361,7 @@ export default {
       closed = true
       clearTimeout(pollTimer)
       window.removeEventListener('focus', verifyChatOnFocus)
+      window.removeEventListener('pageshow', verifyChatOnFocus)
       document.removeEventListener('visibilitychange', verifyChatOnFocus)
     })
     return { title: titles[props.mode], dialog, result, busy, changingDraft, draft, answer, error,
@@ -389,7 +414,7 @@ export default {
             <button type="button" :disabled="busy || openingCitation" @click="chatContext = null">清除选择</button>
           </div>
           <div class="zh-chat-input">
-            <textarea ref="chatQuestion" v-model="answer" rows="2" aria-label="输入求职问题" placeholder="输入求职问题" maxlength="1500" required></textarea>
+            <textarea ref="chatQuestion" v-model="answer" rows="2" autocomplete="off" aria-label="输入求职问题" placeholder="输入求职问题" maxlength="1500" required></textarea>
             <button class="zh-main" type="submit" :disabled="busy || openingCitation || !answer.trim()">发送</button>
           </div>
         </form>
