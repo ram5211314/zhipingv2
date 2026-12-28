@@ -1,6 +1,7 @@
 import { computed, nextTick, ref, onBeforeUnmount, onMounted } from 'vue'
 import { api } from '../api'
 import './assistant.css'
+import InterviewPanel from './interview.js'
 
 const tasksPath = '/ai/parse/tasks'
 const taskPollDelay = 1200
@@ -15,17 +16,18 @@ const sameChatReference = (first, second) =>
   first.kind === second.kind && first.id === second.id && first.version === second.version
 
 export default {
+  components: { InterviewPanel },
   props: ['mode', 'job', 'resume', 'fileId', 'accountId'],
   emits: ['close', 'draft', 'saved', 'citation'],
   setup(props, { emit }) {
-    const titles = { match: '匹配依据', chat: '求职助手', parse: '简历解析', interview: '模拟面试' }
+    if (props.mode === 'interview') return {}
+    const titles = { match: '匹配依据', chat: '求职助手', parse: '简历解析' }
     const busy = ref(false)
     const changingDraft = ref(false)
     const error = ref('')
     const result = ref(null)
     const answer = ref('')
     const draft = ref(props.resume || '')
-    const exchanges = ref([])
     const chatExchanges = ref([])
     const chatContext = ref(null)
     const chatQuestion = ref(null)
@@ -81,17 +83,14 @@ export default {
       }
     }
 
-    async function send(question = '') {
+    async function send() {
       if (busy.value) return
       busy.value = true
       error.value = ''
       latestTaskUnavailable.value = false
       try {
-        const payload = { question: question.trim(), turn: 0 }
-        if (props.mode === 'interview') {
-          payload.application_id = props.job?.application_id || props.job?.id
-          payload.turn = exchanges.value.length + Number(Boolean(result.value))
-        } else if (props.mode === 'parse') {
+        const payload = { question: '', turn: 0 }
+        if (props.mode === 'parse') {
           if (attachmentId.value && asyncEnabled) {
             try {
               reviewTask(await api(tasksPath, 'POST', { file_id: attachmentId.value }))
@@ -113,11 +112,7 @@ export default {
           error.value = '已处理更新的解析请求。请关闭后从 AI 简历解析入口查看当前草稿。'
           return
         }
-        if (question.trim()) {
-          exchanges.value.push({ prompt: result.value?.next, question, reply: data.text, advice: data.advice })
-        }
         showResult(data)
-        answer.value = ''
       } catch (err) {
         error.value = err.message
       } finally {
@@ -338,11 +333,6 @@ export default {
     function expiryLabel(expiresAt) {
       return new Date(expiresAt).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
     }
-    function restart() {
-      exchanges.value = []
-      result.value = null
-      send()
-    }
     function requestClose() {
       if (changingDraft.value) return
       if (props.mode === 'match' || props.mode === 'chat') dialog.value.close()
@@ -365,13 +355,14 @@ export default {
       document.removeEventListener('visibilitychange', verifyChatOnFocus)
     })
     return { title: titles[props.mode], dialog, result, busy, changingDraft, draft, answer, error,
-      send, exchanges, restart, finishDraft, expiryLabel, attachmentId, taskStatus, canConfirmDraft,
+      send, finishDraft, expiryLabel, attachmentId, taskStatus, canConfirmDraft,
       latestTaskUnavailable, openParse, refreshTask, useTextParse, requestClose, expiredChatNotice,
       chatExchanges, chatContext, chatQuestion, chatLog, openingCitation, sendChat, sendExample,
       selectChatContext, verifyChatItem, verifyChatOnFocus, openChatCitation, sameChatReference }
   },
   template: `
-    <dialog class="zh-assist" :class="{'zh-assist-match': mode==='match', 'zh-assist-chat': mode==='chat'}" ref="dialog"
+    <interview-panel v-if="mode==='interview'" :application-id="job?.application_id" :account-id="accountId" @close="$emit('close')" />
+    <dialog v-else class="zh-assist" :class="{'zh-assist-match': mode==='match', 'zh-assist-chat': mode==='chat'}" ref="dialog"
       @cancel.prevent="requestClose" @keydown.esc.stop.prevent="requestClose"
       @focusin="mode==='chat' && verifyChatOnFocus($event)" :aria-label="title">
       <header><strong>{{title}}</strong><button type="button" :aria-label="mode==='match' ? '关闭匹配依据' : '关闭助手'"
@@ -423,10 +414,6 @@ export default {
         <div v-if="mode==='match'" role="status">
           <p v-if="busy">正在核对简历与职位要求…</p>
           <span v-else-if="result" class="zh-match-announcement">匹配依据已加载。</span>
-        </div>
-        <div v-for="(item,i) of exchanges" :key="i" class="zh-exchange">
-          <b v-if="item.prompt">{{i+1}}. {{item.prompt}}</b>
-          <p class="zh-reply">{{item.question}}</p><p>{{item.reply}}</p><p v-if="item.advice">{{item.advice}}</p>
         </div>
         <template v-if="mode==='match' && result">
           <h2 class="zh-match-title">{{result.title}}</h2>
@@ -489,12 +476,10 @@ export default {
           <h3 v-if="mode==='parse'">{{result.title}}</h3>
           <p v-if="result.requirements">{{result.requirements}}</p>
           <p v-if="mode==='parse'">{{result.text}}</p>
-          <p v-if="result.advice && !exchanges.length">{{result.advice}}</p>
+          <p v-if="result.advice">{{result.advice}}</p>
           <div v-for="(row,i) of result.rows" :key="i" class="zh-evidence">
             <b>{{row.label}}</b> <span>{{row.state}}</span><p v-if="row.quote">{{row.quote}}</p>
           </div>
-          <b v-if="result.next">第 {{exchanges.length + 1}} 题 · {{result.next}}</b>
-          <div v-if="result.complete"><b>练习已完成</b><p>本次共回答三题，可在上方逐题回看反馈。</p><button @click="restart">再练一次</button></div>
         </template>
         <p v-if="mode!=='match' && (busy || changingDraft)" role="status">正在处理…</p>
         <p v-if="error" class="zh-failure" role="alert">{{error}}</p>
@@ -517,10 +502,6 @@ export default {
           <button v-if="!fileId && (latestTaskUnavailable || attachmentId)"
             type="button" :disabled="busy || changingDraft" @click="useTextParse">粘贴文字解析</button>
         </template>
-        <form v-if="result?.next" @submit.prevent="send(answer)">
-          <textarea v-model="answer" rows="3" placeholder="输入你的回答" maxlength="1500" required></textarea>
-          <button class="zh-main" :disabled="busy||!answer.trim()">提交回答</button>
-        </form>
       </section>
     </dialog>`,
 }

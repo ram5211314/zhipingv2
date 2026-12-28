@@ -14,10 +14,10 @@ from time import time_ns
 from uuid import uuid4
 from zipfile import ZipFile
 from threading import Lock
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Response
+from pydantic import BaseModel, Field, ValidationError
 
 import chat_tools
 
@@ -163,7 +163,7 @@ def health():
 
 
 class Input(BaseModel):
-    mode: Literal["parse", "match", "interview"]
+    mode: Literal["parse", "match"]
     question: str = Field("", max_length=1500)
     resume: str = Field("", max_length=12000)
     file: dict[str, str] | None = None
@@ -171,7 +171,6 @@ class Input(BaseModel):
     version: int | None = Field(None, ge=0)
     owner_id: int | None = Field(None, gt=0)
     local_only: bool = False
-    turn: int = Field(0, ge=0, le=3)
 
 
 def document(file):
@@ -445,24 +444,67 @@ def chat_compose(data: ReadAnswer):
     return chat_tools.compose(data.question, data.tool, [item.model_dump() for item in data.facts], data.remote)
 
 
-def practice(data):
-    role = data.job["title"]
-    skill = data.job["skills"].split(",")[0]
-    questions = [
-        f"应聘{role}，你会选择哪段经历来说明自己对{skill}的掌握？",
-        "你刚才的方案遇到了什么限制？请说明取舍，以及你个人承担的工作。",
-        f"结合职位要求“{data.job['requirements'][:80]}”，你会用什么指标验证交付结果？",
-    ]
-    feedback = []
-    if data.turn:
-        if not re.search(r"\d|百分之|提升|降低|对比", data.question):
-            feedback.append("补充可核实的前后对比或结果。")
-        if not re.search(r"我|负责|实现|设计|选择", data.question):
-            feedback.append("说清自己做了哪一步。")
-        if not feedback:
-            feedback.append("回答包含行动与结果。还可以补充为什么选择这个方案。")
-    return {"title": role, "text": " ".join(feedback),
-            "next": questions[data.turn] if data.turn < len(questions) else "", "complete": data.turn == 3}
+class InterviewJob(BaseModel, extra="forbid", strict=True):
+    title: str = Field(min_length=1, max_length=80)
+    skills: str = Field(max_length=240)
+    requirements: str = Field(max_length=4000)
+
+
+InterviewIndex = Annotated[int, Field(ge=1, le=3)]
+InterviewPrompt = Annotated[str, Field(max_length=220)]
+ReportItem = Annotated[str, Field(min_length=1, max_length=160)]
+
+
+class InterviewExchange(BaseModel, extra="forbid", strict=True):
+    index: InterviewIndex
+    followup: bool
+    prompt: InterviewPrompt
+    answer: str = Field(min_length=1, max_length=1500)
+    feedback: str = Field(min_length=1, max_length=220)
+
+
+class InterviewReport(BaseModel, extra="forbid", strict=True):
+    summary: str = Field(min_length=1, max_length=220)
+    strengths: list[ReportItem] = Field(max_length=3)
+    suggestions: list[ReportItem] = Field(max_length=3)
+
+
+class InterviewState(BaseModel, extra="forbid", strict=True):
+    title: str = Field(min_length=1, max_length=80)
+    plan: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(min_length=3, max_length=3)
+    index: InterviewIndex
+    followup: bool
+    next: InterviewPrompt
+    complete: bool
+    history: list[InterviewExchange] = Field(max_length=6)
+    report: InterviewReport | None
+
+
+class InterviewRequest(BaseModel, extra="forbid", strict=True):
+    job: InterviewJob
+    resume: str = Field(max_length=12000)
+    state: InterviewState | None
+    answer: str = Field(max_length=1500)
+
+
+@app.post("/interview/step", dependencies=[Depends(recruitment_only)], response_model=InterviewState)
+def interview_step(response: Response, payload: Any = Body()):
+    try:
+        data = InterviewRequest.model_validate(payload)
+    except ValidationError:
+        raise HTTPException(422, "模拟面试输入不符合要求") from None
+    state = data.state
+    if (not data.job.title.strip() or (state is None and data.answer != "")
+            or (state is not None and (not data.answer.strip() or not state.next.strip() or state.complete
+                                       or state.report is not None or len(state.history) >= 6))):
+        raise HTTPException(422, "模拟面试状态或回答不符合要求")
+    try:
+        from interview_graph import step
+        result = step(data.model_dump())
+    except ImportError:
+        raise HTTPException(503, "模拟面试暂时不可用") from None
+    response.headers["Cache-Control"] = "no-store"
+    return result
 
 
 def optional_coaching(data, result):
@@ -493,10 +535,8 @@ def analyze(data: Input):
     requested_at = time_ns()
     if data.mode == "parse":
         result = extract(document(data.file) if data.file else data.resume)
-    elif data.mode == "match":
-        result = match(data)
     else:
-        result = practice(data)
+        result = match(data)
     result["source"] = "本地规则分析"
     if not data.local_only and data.mode != "match":
         optional_coaching(data, result)

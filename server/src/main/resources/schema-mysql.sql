@@ -135,6 +135,15 @@ create table if not exists applications (
     foreign key (resume_file_id) references resume_files(id)
 ) engine=InnoDB default charset=utf8mb4;
 
+create table if not exists interview_practice (
+    application_id bigint primary key,
+    session_id varchar(36) not null,
+    revision int not null,
+    job_snapshot text not null,
+    state_json mediumtext not null,
+    foreign key (application_id) references applications(id)
+) engine=InnoDB default charset=utf8mb4;
+
 create table if not exists application_events (
     id bigint auto_increment primary key,
     application_id bigint not null,

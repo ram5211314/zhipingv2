@@ -31,10 +31,12 @@ class AiApi {
     private final ObjectProvider<ParseTasks> tasks;
     private final RestClient client;
     private final CandidateChat chat;
+    private final InterviewPractice practice;
     private final TransactionTemplate transactions;
 
     AiApi(RecruitmentApi accounts, ApiSupport data, ResumeStorage files, ObjectProvider<ParseTasks> tasks,
-          PlatformTransactionManager manager, ResumeReader resumes, CandidateChat chat) {
+          PlatformTransactionManager manager, ResumeReader resumes, CandidateChat chat, InterviewPractice practice) {
+        this.practice = practice;
         this.chat = chat;
         this.resumes = resumes;
         this.accounts = accounts;
@@ -189,12 +191,18 @@ class AiApi {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("valid", true));
     }
 
+    @PostMapping(path = "/interview", consumes = "application/json")
+    ResponseEntity<JsonNode> interview(@RequestBody Map<String, Object> input, HttpServletRequest request) {
+        var result = practice.step(input, () -> accounts.role(request, "CANDIDATE").id(), client);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
+    }
+
     @PostMapping(path = "/{mode}", consumes = "application/json")
     JsonNode analyze(@PathVariable String mode, @RequestBody Map<String, Object> input,
                      HttpServletRequest request) {
         long owner = accounts.role(request, "CANDIDATE").id();
         var payload = new LinkedHashMap<String, Object>();
-        payload.put("mode", ApiSupport.options(mode, Set.of("parse", "match", "interview"), "功能"));
+        payload.put("mode", ApiSupport.options(mode, Set.of("parse", "match"), "功能"));
         payload.put("question", ApiSupport.optional(input.get("question"), 1500, "问题"));
         switch (mode) {
             case "parse" -> {
@@ -225,15 +233,6 @@ class AiApi {
                     throw ApiSupport.fail(HttpStatus.CONFLICT, "职位或简历已更新，请重新查看匹配依据");
                 }
                 return MatchEvidence.verify(match, job, resume);
-            }
-            case "interview" -> {
-                var application = data.one("""
-                        select j.title,j.requirements,j.skills,a.resume_snapshot from applications a
-                        join jobs j on j.id=a.job_id where a.id=? and a.candidate_id=?
-                        """, ApiSupport.id(input.get("application_id")), owner);
-                payload.put("resume", application.remove("resume_snapshot"));
-                payload.put("job", application);
-                payload.put("turn", input.getOrDefault("turn", 0));
             }
         }
         return requestAnalysis(payload);

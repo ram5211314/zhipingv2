@@ -24,6 +24,8 @@ on:
       - tests/semantic-smoke.py
       - tests/chat-smoke.py
       - tests/chat_tools.py
+      - tests/interview_graph_test.py
+      - tests/interview-smoke.py
       - tests/embedding_service.py
       - tests/matching_service.py
       - tests/matching_eval.py
@@ -95,6 +97,10 @@ jobs:
         run: |
           docker compose exec -T ai python - < tests/chat_tools.py
           python3 tests/chat-smoke.py
+      - name: Verify interview branching, private progress, retries and recovery
+        run: |
+          docker compose exec -T ai python - < tests/interview_graph_test.py
+          python3 tests/interview-smoke.py --docker
       - name: Measure service memory after assistant tests
         run: docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
       - name: Collect diagnostics

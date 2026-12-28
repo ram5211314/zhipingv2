@@ -136,7 +136,7 @@ COPY ai/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && python -c "import docx, fastapi, openai, pymongo, pypdf, uvicorn"
 COPY ai/prepare_model.py ai/bge.py ai/model-notice.md ./
 RUN python prepare_model.py
-COPY ai/service.py ai/chat_tools.py ai/skill-aliases.json ./
+COPY ai/service.py ai/chat_tools.py ai/interview_graph.py ai/skill-aliases.json ./
 USER 10001:10001
 EXPOSE 8091
 CMD ["python", "-m", "uvicorn", "service:app", "--host", "0.0.0.0", "--port", "8091", "--no-access-log"]

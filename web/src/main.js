@@ -896,7 +896,7 @@ createApp({
 
     function openAi(mode, row = null) {
       secure(async () => {
-        if (mode !== 'chat') {
+        if (mode === 'parse' || mode === 'match') {
           try { await loadResume() }
           catch (err) { return flash(err.message, true) }
         }
