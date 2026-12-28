@@ -90,13 +90,15 @@ def exercise(folder, port):
     def run(*args, **kwargs):
         return subprocess.run(args, cwd=folder, env=env, check=True, timeout=240, **kwargs)
 
-    http = http.client.HTTPConnection("127.0.0.1", port, timeout=12)
-    http.request("POST", "/api/session", json.dumps({"username": "candidate", "password": "demo-zhire"}),
-                 {"X-Zhiping-Request": "web", "Content-Type": "application/json"})
-    response = http.getresponse()
-    assert response.status == 200
-    old = response.getheader("Set-Cookie").split(";")[0]
-    http.close()
+    previous = http.client.HTTPConnection("127.0.0.1", port, timeout=12)
+    try:
+        previous.request("POST", "/api/session", json.dumps({"username": "candidate", "password": "demo-zhire"}),
+                         {"X-Zhiping-Request": "web", "Content-Type": "application/json"})
+        response = previous.getresponse()
+        assert response.status == 200
+        old = response.getheader("Set-Cookie").split(";")[0]
+    finally:
+        previous.close()
     run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
         "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost", "-keyout", "test.key", "-out", "test.pem",
         stderr=subprocess.DEVNULL)
