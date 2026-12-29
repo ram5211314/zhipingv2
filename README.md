@@ -20,6 +20,8 @@ Linux 服务器可使用 [HTTPS 与独立账号模式](docs/docker.md#服务器-
 
 排查异常时，可按响应头 `X-Request-Id` 查看网关、主服务和下游的同一次请求。运行 `python3 deploy/observe.py --errors` 查看近期错误，或执行 `python3 deploy/report.py --output observability.html` 生成本地监控报告。详见[运行监控与请求追踪](docs/docker.md#运行监控与请求追踪)。
 
+Linux 全量 HTTPS 部署支持[离线更新与故障回退](docs/rollout.md)。更新包按镜像 ID 固定 11 个应用，复用原有的 7 个基础服务。流程包含停机备份、容器健康检查、HTTPS 工作台检查和失败后回退。首次安装使用完整 Docker 包。
+
 ## Windows 三种运行方式
 
 三种模式共用网页端口 8090，任选一种启动。数据目录相互独立，切换模式后不会自动搬迁数据库。使用虚构数据，退出时按 Ctrl+C，等待窗口提示停止。首次启动可能需要约一分钟。

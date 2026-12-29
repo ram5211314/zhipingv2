@@ -216,7 +216,13 @@ bash deploy/restore.sh snapshot zprestore-drill01 18090
 
 访问 `http://127.0.0.1:18090` 重新登录，核对备份时的简历、申请进度和原件，再用另一家企业验证无法下载。用已审核职位检查检索恢复。后续管理该副本时，在独立终端执行脚本最后打印的 export 命令，再使用 `docker compose ps` 或 `docker compose down`。保留该目录的 .env 和项目名。切换真实入口和处理备份时间点之后的增量数据需要另行安排。
 
-更新前先备份并保留 .env，再用新版文件覆盖程序文件，按原模式启动。停止并保留数据可使用 `docker compose down`。已有镜像再次启动可运行 `docker compose up -d --no-build --pull never --wait`。
+## 全量 HTTPS 版更新与回退
+
+从账号配置版更新到请求监控版时，请先读[更新和回退操作手册](rollout.md)。在原服务目录执行新版更新工具，保留原 `.env`、`.private`、数据卷和 Compose 文件。独立的应用更新包只包含 11 个应用镜像，不能用于首次安装。
+
+更新工具会先校验镜像包，再停止网关、备份数据库与附件，最后切换应用。停机期间请关闭外部流量。健康检查失败时尝试自动回退，验收发现问题可主动回退。若数据库变更不兼容，请按上一节用独立副本恢复并核对数据。
+
+日常停止并保留数据可使用 `docker compose down`。已有镜像再次启动可运行 `docker compose up -d --no-build --pull never --wait`。不要用旧发行包的配置文件覆盖已固定版本的镜像引用。
 
 ## 自行构建离线包
 

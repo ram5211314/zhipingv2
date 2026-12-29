@@ -32,7 +32,7 @@ python3 "$UPDATE/rollout.py" apply "$UPDATE" "$DIGEST"
 python3 /srv/zhiping-update/rollout.py rollback
 ```
 
-只有中断留下 `.rollout/pending.json` 时，才用下列命令恢复切换前的应用。成功后重新进行业务检查。
+只有中断留下 `.rollout/pending.json` 时，才用下列命令恢复切换前的应用。工具会核对原项目目录、Compose 布局及 7 个基础容器的 ID 和就绪状态。若基础容器已经重新创建，请先核对项目、挂载卷及备份，避免向错误的实例写入。恢复成功后重新进行业务检查。
 
 ```bash
 python3 /srv/zhiping-update/rollout.py recover

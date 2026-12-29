@@ -133,15 +133,18 @@ def load(folder, expected):
 def containers():
     ids = compose("ps", "--all", "--quiet").split()
     require(ids, "No Compose containers")
-    fmt = ('{{index .Config.Labels "com.docker.compose.service"}} {{.Image}} {{.Id}} '
-           '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} '
-           '{{index .Config.Labels "com.docker.compose.project.working_dir"}}')
     rows = {}
-    for line in run("docker", "inspect", "--format", fmt, *ids).splitlines():
-        name, uid, cid, status, health, directory = line.split(" ", 5)
+    # Some infra containers have no Health field. Never print inspect output or env.
+    for item in json.loads(run("docker", "container", "inspect", *ids)):
+        labels = item["Config"]["Labels"]
+        name = labels["com.docker.compose.service"]
+        directory = labels["com.docker.compose.project.working_dir"]
         require(Path(directory).resolve() == Path.cwd() and name not in rows,
                 "Project directory or container count does not match")
-        rows[name] = (uid, cid, status, health)
+        state = item["State"]
+        fallback = "none" if name in ("objects", "nacos") else "missing"
+        health = (state.get("Health") or {}).get("Status", fallback)
+        rows[name] = (item["Image"], item["Id"], state["Status"], health)
     return rows
 
 
@@ -202,6 +205,9 @@ def switch(args):
     if args.action == "recover":
         state = json.loads(pending.read_text())
         require(state["layout"] == layout(), "Configuration changed during update")
+        rows = containers()
+        require(all(name in rows and rows[name][1] == state["infra"][name] and healthy(rows[name])
+                    for name in INFRA), "Infrastructure changed or unavailable. Check the original project")
         activate(state["images"])
         pending.unlink()
         print("RECOVERED original application images")
@@ -222,7 +228,8 @@ def switch(args):
         target = state["images"]
     validate(target)
     require(target != current, "Requested version is already active")
-    state = dict(images=current, replacement=target, layout=layout())
+    state = dict(images=current, replacement=target, layout=layout(),
+                 infra={name: rows[name][1] for name in INFRA})
     write(pending, state)
     try:
         compose("stop", "-t", "15", "gateway")

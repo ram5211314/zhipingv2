@@ -186,6 +186,18 @@ def exercise():
         assert z.read(str(other)) == extra
     print("PASS manual rollback retained post-upgrade writes, three verified database and object backups", flush=True)
 
+    # Reproduce an interruption between saving the last successful switch and clearing
+    # its journal. Reuse the exact image IDs and restore the pre-rollback version.
+    state = Path(".rollout/previous.json").read_bytes()
+    Path(".rollout/pending.json").write_bytes(state)
+    OPS["compose"]("stop", "-t", "15", "gateway")
+    assert "Incomplete update" in invoke(2, "rollback")
+    invoke(0, "recover")
+    verify(updated, modified)
+    assert not Path(".rollout/pending.json").exists()
+    assert api("/ai/parse/tasks/" + queued)["attempts"] == 1
+    print("PASS interrupted switch recovery with stopped gateway, no duplicate parsing", flush=True)
+
 
 if __name__ == "__main__":
     if (os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("RUNNER_OS") != "Linux" or
