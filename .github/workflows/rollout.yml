@@ -1,0 +1,78 @@
+name: Linux rollout
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/rollout.yml
+      - deploy/**
+      - tests/rollout*
+      - Dockerfile
+      - compose*.yaml
+      - server/**
+      - gateway/**
+      - discovery/**
+      - web/**
+      - ai/**
+      - analytics/**
+      - notifications/**
+      - users/**
+      - companies/**
+      - jobs/**
+      - resumes/**
+      - applications/**
+      - fairs/**
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 37
+    env:
+      COMPOSE_PROJECT_NAME: zprollout
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 0ff78075ce8e655bf3a60a1cfbb1b70508cb32ce
+          path: .local/previous
+          persist-credentials: false
+      - name: Prepare the application-only offline update
+        run: |
+          ZHIPING_PREPARE_ONLY=1 bash deploy/start.sh --full
+          python3 deploy/rollout.py pack update
+          cp deploy/rollout.py docs/rollout.md update/
+      - name: Build an isolated faulty gateway for the negative test
+        run: |
+          printf 'FROM zhipingv2/gateway:local\nENTRYPOINT ["/bin/false"]\n' | docker build -t zhipingv2/gateway:local -
+          python3 deploy/rollout.py pack .local/broken
+      - name: Start the pinned previous release with independent credentials
+        working-directory: .local/previous
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext subjectAltName=IP:127.0.0.1,DNS:localhost -keyout test.key -out test.pem 2>/dev/null
+          bash deploy/https.sh test.pem test.key
+          bash deploy/start.sh --https --full
+      - name: Reject corruption, recover a failed deployment, update and roll back new writes
+        run: python3 tests/rollout-smoke.py
+      - name: Show only container state on failure
+        if: failure()
+        run: docker ps -a --format '{{.Names}} {{.Status}}'
+      - name: Stop the disposable rollout stack
+        if: always()
+        working-directory: .local/previous
+        run: |
+          if test -f .env; then docker compose down; fi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: zhipingv2-https-app-update
+          path: |
+            update/apps.tar.gz
+            update/manifest.json
+            update/rollout.py
+            update/rollout.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
