@@ -286,15 +286,22 @@ class JobSearchIndex {
     }
 
     private HttpResponse<String> send(String method, String path, String body, Duration timeout, String contentType) {
+        var span = new HttpTrace.Span(HttpTrace.current(), method, "search");
+        String route = path.contains("/_search") ? "/_search" : "/index";
         try {
             var request = HttpRequest.newBuilder(URI.create(url + path)).timeout(timeout)
+                    .header("X-Request-Id", span.id)
                     .header("Content-Type", contentType).method(method, body == null
                             ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body)).build();
-            return client.send(request, HttpResponse.BodyHandlers.ofString());
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            span.finish(route, response.statusCode(), null);
+            return response;
         } catch (InterruptedException e) {
+            span.finish(route, 499, "cancelled");
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Elasticsearch request interrupted", e);
         } catch (IOException e) {
+            span.failed(route, e);
             throw new IllegalStateException("Elasticsearch request failed", e);
         }
     }

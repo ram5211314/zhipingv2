@@ -18,6 +18,8 @@
 
 Linux 服务器可使用 [HTTPS 与独立账号模式](docs/docker.md#服务器-https-与独立账号)。配置前请先备份已有演示实例。启用后通过同一网关访问，四个账号使用各自的随机密码，演示快捷登录关闭。Windows 本地演示方式保持不变。
 
+排查异常时，可按响应头 `X-Request-Id` 查看网关、主服务和下游的同一次请求。运行 `python3 deploy/observe.py --errors` 查看近期错误，或执行 `python3 deploy/report.py --output observability.html` 生成本地监控报告。详见[运行监控与请求追踪](docs/docker.md#运行监控与请求追踪)。
+
 ## Windows 三种运行方式
 
 三种模式共用网页端口 8090，任选一种启动。数据目录相互独立，切换模式后不会自动搬迁数据库。使用虚构数据，退出时按 Ctrl+C，等待窗口提示停止。首次启动可能需要约一分钟。

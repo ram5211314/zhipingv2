@@ -53,7 +53,7 @@ class ServiceDiscovery {
                 .followRedirects(HttpClient.Redirect.NEVER).build();
         var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofMillis(1200));
-        registry = RestClient.builder().requestFactory(factory).baseUrl(url).build();
+        registry = HttpTrace.client("nacos").requestFactory(factory).baseUrl(url).build();
     }
 
     boolean enabled() {

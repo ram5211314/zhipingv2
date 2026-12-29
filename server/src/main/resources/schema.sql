@@ -149,6 +149,11 @@ create index if not exists parse_tasks_runs on resume_parse_tasks(status, run_le
 create index if not exists parse_tasks_expiry on resume_parse_tasks(status, expires_at);
 create index if not exists parse_tasks_candidate on resume_parse_tasks(candidate_id, created_at);
 
+create table if not exists parse_request_traces (
+    task_id varchar(32) primary key references resume_parse_tasks(id) on delete cascade,
+    request_id char(36) not null
+);
+
 create table if not exists candidate_jobs (
     candidate_id bigint not null references accounts(id),
     job_id bigint not null references jobs(id),

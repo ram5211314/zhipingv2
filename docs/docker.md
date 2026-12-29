@@ -145,6 +145,42 @@ ssh -N -L 127.0.0.1:18090:127.0.0.1:8090 用户名@服务器地址
 
 仅演示模式可在登录页选择应聘者 candidate、招聘人员 qinghe.hr 或 xinghe.hr、平台管理 admin。演示密码为 demo-zhire。受控模式下填写独立账号和密码。窄屏使用应聘 H5。
 
+## 运行监控与请求追踪
+
+在运行项目的目录中使用 Python 3.10 或更新版本。下列脚本使用标准库，按需读取近期日志，无需新增容器和端口。Linux 默认读取当前 Compose 项目，先切到相应项目和组合配置。恢复副本请使用恢复脚本打印的环境变量。报告应保存到私有目录，不要放进网站静态目录或上传到仓库。
+
+```bash
+python3 deploy/report.py --minutes 15 --output observability.html
+python3 deploy/observe.py --minutes 5 --errors
+python3 deploy/observe.py --minutes 5 --watch 15
+python3 deploy/observe.py --minutes 5 --prometheus > observability.prom
+```
+
+在浏览器打开生成的 HTML，勾选「仅看错误请求」，展开一条请求可查看编号、调用顺序、耗时和状态码。首页按网关请求统计，各服务的入站、出站事件分列。同一请求可能有多条记录，不能把它们相加作为访问人数。报告优先显示异常，最多展示 50 个网关请求，每个请求最多展示 20 条记录。容器状态、重启次数、CPU 和内存是生成时的采样，历史故障需结合事件时间判断。
+
+Windows 轻量版在解压目录执行以下命令。增强和七服务版把 `.local` 换为 `.local/plus/logs`。本地报告只统计请求日志，不采集 Docker 资源。
+
+```powershell
+python deploy/report.py --log-dir .local --minutes 15 --output observability.html
+python deploy/observe.py --log-dir .local --errors
+```
+
+### 按请求编号排查
+
+从网页错误提示或浏览器网络面板的响应头 `X-Request-Id` 复制完整编号，替换下面的示例。网关每次都生成新编号。独立业务服务、FastAPI 和简历解析任务沿用这个编号。Elasticsearch 在主服务侧记录调用结果。普通定时任务和批量通知没有与原始网页请求逐一关联。
+
+```bash
+python3 deploy/observe.py --minutes 15 --trace 01234567-89ab-4def-8123-456789abcdef
+python3 deploy/observe.py --minutes 5 --json --check --max-5xx 0 --max-call-failures 0
+```
+
+若网关返回 503，依次检查同编号的 server 入站事件、出站目标和下游入站事件。出站 502 且原因 unavailable 表示调用未能正常完成，检查相应容器状态及网络。出站 504 表示超时。下游未收到请求时通常没有对应的入站记录。服务恢复后可使用新请求编号单独检查，原故障仍会保留在历史窗口内。
+
+- `--check` 通过时退出码为 0。超过允许的 5xx 或出站 4xx、5xx 次数时返回 1。无样本、采集失败或日志窗口截断等无法判定的情况返回 2。阈值按事件数计算，已知超限优先返回 1。可接入定时任务，当前没有配置外部通知渠道。
+- 请求速率按所选窗口总秒数计算。错误率包括 4xx 和 5xx。P95 按实际耗时排序后取第 95 百分位。默认慢请求为至少 1000 毫秒，可用 `--slow-ms` 调整。Prometheus 文本为窗口快照，使用 gauge 类型，耗时单位为秒，不会自行启动 Prometheus。
+- 默认读取最近 5 分钟，HTML 默认 15 分钟。每个容器最多取末尾 5000 行，本地每文件读取最后 8 MiB，最多 64 个文件和 50000 条事件。窗口最多 24 小时，日志轮转、容器删除或采集截断会影响结果。工作台和职位接口也会接收内部健康检查，请求量包含这些探测。
+- 新增的 `ZP_HTTP` 事件只记录时间、随机编号、服务、方向、方法、路由模板、状态码、耗时、目标和原因分类。排查时只提供编号及必要信息。原始应用日志、报告和备份仍应限制访问。不要复制会话、密钥或简历内容到工单。
+
 ## 运行和备份
 
 - gateway 提供四端静态资源与 API 路由，仅映射 127.0.0.1:8090。

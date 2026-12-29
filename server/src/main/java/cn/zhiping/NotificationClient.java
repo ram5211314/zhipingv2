@@ -32,7 +32,7 @@ class NotificationClient {
                 .followRedirects(HttpClient.Redirect.NEVER).build();
         var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofMillis(1200));
-        service = RestClient.builder().requestFactory(factory).defaultHeader("X-Notification-Token", token).build();
+        service = HttpTrace.client("notifications").requestFactory(factory).defaultHeader("X-Notification-Token", token).build();
     }
 
     boolean enabled() {

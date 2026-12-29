@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 mkdir -p release/deploy release/docs
 cp compose.yaml compose.search.yaml compose.tasks.yaml compose.discovery.yaml compose.https.yaml release/
 cp deploy/start.sh deploy/https.sh deploy/rotate.sh deploy/backup.sh deploy/snapshot.sh deploy/restore.sh deploy/mongo-init.js release/deploy/
+cp deploy/observe.py deploy/report.py release/deploy/
 cp docs/docker.md release/docs/
 images=(zhipingv2/gateway:local zhipingv2/server:local zhipingv2/ai:local zhipingv2/analytics:local mysql:8.4 redis:7.4-alpine mongo:8.0)
 if [[ "${COMPOSE_FILE:-}" == *compose.search.yaml* ]]; then

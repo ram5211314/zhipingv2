@@ -43,18 +43,18 @@ class DirectoryClient {
     DirectoryClient(ServiceDiscovery discovery, @Value("${zhiping.users.token:}") String userToken,
                     @Value("${zhiping.companies.token:}") String companyToken) {
         this.discovery = discovery;
-        users = client(userToken);
-        companies = client(companyToken);
+        users = client("users", userToken);
+        companies = client("companies", companyToken);
     }
 
-    private RestClient client(String token) {
+    private RestClient client(String peer, String token) {
         if (!discovery.enabled()) return null;
         if (token.isBlank() || token.length() < 32) throw new IllegalStateException("请配置用户和企业服务令牌");
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(500))
                 .followRedirects(HttpClient.Redirect.NEVER).build();
         var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofMillis(1000));
-        return RestClient.builder().requestFactory(factory).defaultHeaders(h -> h.setBearerAuth(token)).build();
+        return HttpTrace.client(peer).requestFactory(factory).defaultHeaders(h -> h.setBearerAuth(token)).build();
     }
 
     Account account(long id) {

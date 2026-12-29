@@ -34,7 +34,7 @@ class NotificationAuthorization {
 
         var registration = new FilterRegistrationBean<>(filter);
         registration.addUrlPatterns("/internal/*");
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
         return registration;
     }
 

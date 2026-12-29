@@ -119,6 +119,12 @@ create table if not exists resume_parse_tasks (
     index parse_tasks_candidate (candidate_id, created_at)
 ) engine=InnoDB default charset=utf8mb4;
 
+create table if not exists parse_request_traces (
+    task_id varchar(32) primary key,
+    request_id char(36) not null,
+    foreign key (task_id) references resume_parse_tasks(id) on delete cascade
+) engine=InnoDB default charset=utf8mb4;
+
 create table if not exists applications (
     id bigint auto_increment primary key,
     candidate_id bigint not null,

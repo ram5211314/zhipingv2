@@ -50,7 +50,7 @@ class AiApi {
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
         var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofSeconds(25));
-        var builder = RestClient.builder().baseUrl(System.getenv().getOrDefault("ZHIPING_AI_URL", "http://127.0.0.1:8091"))
+        var builder = HttpTrace.client("ai").baseUrl(System.getenv().getOrDefault("ZHIPING_AI_URL", "http://127.0.0.1:8091"))
                 .requestFactory(factory).defaultHeader("X-Zhiping-Service", "recruitment");
         var token = System.getenv("ZHIPING_SERVICE_TOKEN");
         if (token != null && !token.isEmpty()) builder.defaultHeader("X-Zhiping-Service-Token", token);

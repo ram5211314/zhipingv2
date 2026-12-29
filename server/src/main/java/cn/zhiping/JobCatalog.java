@@ -45,7 +45,7 @@ class JobCatalog {
                 .followRedirects(HttpClient.Redirect.NEVER).build();
         var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofSeconds(1));
-        client = RestClient.builder().requestFactory(factory).defaultHeaders(h -> h.setBearerAuth(token)).build();
+        client = HttpTrace.client("jobs").requestFactory(factory).defaultHeaders(h -> h.setBearerAuth(token)).build();
     }
 
     Result query(JobQuery query) {

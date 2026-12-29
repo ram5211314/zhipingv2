@@ -45,6 +45,9 @@ on:
       - tests/tasks-smoke.py
       - tests/recovery-smoke.py
       - tests/https-smoke.py
+      - tests/observability-smoke.py
+      - tests/observe_test.py
+      - tests/report_test.py
 permissions:
   contents: read
 jobs:
@@ -111,6 +114,11 @@ jobs:
           python3 tests/recommendations-smoke.py --docker
       - name: Measure service memory after assistant tests
         run: docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
+      - name: Verify HTTP traces, Kafka correlation, log privacy, metrics and AI outage alerts
+        run: |
+          python3 tests/observe_test.py
+          python3 tests/report_test.py
+          python3 tests/observability-smoke.py
       - name: Save deployment images and installation scripts
         run: bash deploy/export.sh
       - name: Restore isolated volumes, migrate to HTTPS and rotate credentials

@@ -51,7 +51,7 @@ class ApplicationService {
                 .followRedirects(HttpClient.Redirect.NEVER).build();
         var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofSeconds(2));
-        client = RestClient.builder().requestFactory(factory).defaultHeaders(h -> h.setBearerAuth(token)).build();
+        client = HttpTrace.client("applications").requestFactory(factory).defaultHeaders(h -> h.setBearerAuth(token)).build();
     }
 
     Reply<List<Map<String, Object>>> candidates(long owner) {

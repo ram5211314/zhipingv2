@@ -48,7 +48,7 @@ class FairService {
                 .followRedirects(HttpClient.Redirect.NEVER).build();
         var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofSeconds(2));
-        client = RestClient.builder().requestFactory(factory).defaultHeaders(h -> h.setBearerAuth(token)).build();
+        client = HttpTrace.client("fairs").requestFactory(factory).defaultHeaders(h -> h.setBearerAuth(token)).build();
     }
 
     Reply<List<Map<String, Object>>> list(Actor actor) {

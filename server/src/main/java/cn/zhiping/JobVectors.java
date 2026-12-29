@@ -25,7 +25,7 @@ class JobVectors {
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(500)).build();
         var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofSeconds(3));
-        var builder = RestClient.builder().baseUrl(url).requestFactory(factory)
+        var builder = HttpTrace.client("ai").baseUrl(url).requestFactory(factory)
                 .defaultHeader("X-Zhiping-Service", "recruitment");
         if (!token.isBlank()) builder.defaultHeader("X-Zhiping-Service-Token", token);
         client = builder.build();

@@ -121,7 +121,7 @@ class AdminAnalytics {
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build();
         var requests = new JdkClientHttpRequestFactory(http);
         requests.setReadTimeout(Duration.ofSeconds(2));
-        return RestClient.builder().requestFactory(requests)
+        return HttpTrace.client("analytics").requestFactory(requests)
                 .defaultHeaders(headers -> headers.setBearerAuth(token)).build();
     }
 }

@@ -17,6 +17,8 @@ __pycache__/
 runtime/
 release/
 backups/
+observability.html
+observability.prom
 .local-restore-*.lock
 *.mv.db
 *.trace.db

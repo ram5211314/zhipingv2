@@ -1,7 +1,9 @@
 """Local candidate assistance. Java resolves all accounts and record ownership first."""
+import asyncio
 import base64
 import io
 import json
+import logging
 import os
 import re
 from contextlib import contextmanager
@@ -10,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from itertools import pairwise
 from secrets import compare_digest
-from time import time_ns
+from time import monotonic_ns, time_ns
 from uuid import uuid4
 from zipfile import ZipFile
 from threading import Lock
@@ -18,12 +20,85 @@ from typing import Annotated, Any, Literal
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, ValidationError
+from starlette.requests import ClientDisconnect
 
 import chat_tools
 import recommendations
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 DRAFT_LIFETIME = timedelta(days=1)
+HTTP_LOG = logging.getLogger("uvicorn.error")
+HTTP_REQUEST_ID = re.compile(rb"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+HTTP_ROUTE = re.compile(r"/[a-z0-9/_{}-]{0,119}")
+HTTP_METHODS = {"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"}
+HTTP_REASONS = {429: "limited", 499: "cancelled", 502: "unavailable", 503: "unavailable", 504: "timeout"}
+
+
+class RequestLogMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] == "/health":
+            await self.app(scope, receive, send)
+            return
+
+        ts = time_ns() // 1_000_000
+        start = monotonic_ns()
+        supplied = next((value for name, value in scope["headers"] if name == b"x-request-id"), b"")
+        request_id = supplied.decode("ascii") if HTTP_REQUEST_ID.fullmatch(supplied) else str(uuid4())
+        method = scope["method"] if scope["method"] in HTTP_METHODS else "OTHER"
+        status, reason = 500, "exception"
+        disconnected = False
+        response_complete = False
+
+        async def observe_receive():
+            nonlocal disconnected
+            message = await receive()
+            if message["type"] == "http.disconnect" and not response_complete:
+                disconnected = True
+            return message
+
+        async def observe_send(message):
+            nonlocal status, reason, disconnected, response_complete
+            try:
+                await send(message)
+            except TimeoutError:
+                raise
+            except OSError:
+                disconnected = True
+                raise
+            if message["type"] == "http.response.start":
+                response_status = message["status"]
+                if 100 <= response_status <= 599:
+                    status = response_status
+                    reason = HTTP_REASONS.get(status, "server" if status >= 500 else "client" if status >= 400 else "ok")
+            elif message["type"] == "http.response.body" and not message.get("more_body", False):
+                response_complete = True
+
+        try:
+            await self.app(scope, observe_receive, observe_send)
+        except (asyncio.CancelledError, ClientDisconnect):
+            status, reason = 499, "cancelled"
+            raise
+        except TimeoutError:
+            status, reason = 504, "timeout"
+            raise
+        except ConnectionError:
+            status, reason = 502, "unavailable"
+            raise
+        except Exception:
+            status, reason = 500, "exception"
+            raise
+        finally:
+            if disconnected:
+                status, reason = 499, "cancelled"
+            route = getattr(scope.get("route"), "path", "").lower()
+            HTTP_LOG.info("ZP_HTTP %s", json.dumps({
+                "ts": ts, "id": request_id, "service": "ai", "kind": "in", "method": method,
+                "route": route if HTTP_ROUTE.fullmatch(route) else "/other", "status": status,
+                "ms": (monotonic_ns() - start) // 1_000_000, "peer": "-", "reason": reason,
+            }, separators=(",", ":")))
 
 
 def recruitment_only(x_zhiping_service: str = Header(), x_zhiping_service_token: str | None = Header(None)):
@@ -422,6 +497,9 @@ async def no_store_recommendations(request: Request, call_next):
     if request.url.path == "/recommend/review":
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+app.add_middleware(RequestLogMiddleware)
 
 
 @app.post("/recommend/review", dependencies=[Depends(recruitment_only)])

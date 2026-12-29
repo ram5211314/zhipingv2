@@ -60,6 +60,7 @@ class ParseTasks {
                     insert into resume_parse_tasks (id, candidate_id, file_id, base_version, status, available_at, created_at)
                     values (?,?,?,?,'QUEUED',?,?)
                     """, id, owner, fileId, version, now, now);
+            data.db.update("insert into parse_request_traces(task_id,request_id) values (?,?)", id, HttpTrace.current());
             return view(owned(owner, id, false));
         });
     }
@@ -162,7 +163,9 @@ class ParseTasks {
                     """, token, now + RUN_LEASE, id, now, MAX_ATTEMPTS);
             if (claimed == 0) return null;
             var task = query("where id=?", id).getFirst();
-            return new Work(task.id(), task.owner(), task.fileId(), task.baseVersion(), task.attempts(), token);
+            var traces = data.db.queryForList("select request_id from parse_request_traces where task_id=?", String.class, id);
+            return new Work(task.id(), task.owner(), task.fileId(), task.baseVersion(), task.attempts(), token,
+                    traces.isEmpty() ? null : traces.getFirst());
         });
     }
 
@@ -251,7 +254,7 @@ class ParseTasks {
         return id != null && id.matches("[0-9a-f]{32}");
     }
 
-    record Work(String id, long owner, long fileId, long baseVersion, int attempts, String token) {}
+    record Work(String id, long owner, long fileId, long baseVersion, int attempts, String token, String requestId) {}
 
     private record Task(String id, long owner, long fileId, long baseVersion, String status, int attempts,
                         String result, String error, long expiresAt) {}

@@ -76,7 +76,8 @@ class ParseKafka {
         if (work == null) return;
 
         JsonNode result;
-        try {
+        // Use the original committed trace even if Kafka replays the task after a restart.
+        try (var trace = new HttpTrace.Scope(work.requestId())) {
             result = ai.parseUploaded(work);
         } catch (ResponseStatusException e) {
             var status = e.getStatusCode();
